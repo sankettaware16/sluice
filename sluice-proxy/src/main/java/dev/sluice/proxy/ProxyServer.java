@@ -2,6 +2,7 @@ package dev.sluice.proxy;
 
 import dev.sluice.core.proxy.InterceptGate;
 import dev.sluice.core.proxy.Rewriter;
+import dev.sluice.core.proxy.Routing;
 import dev.sluice.core.proxy.ScopeMatcher;
 import dev.sluice.core.proxy.TrafficSink;
 import io.netty.bootstrap.ServerBootstrap;
@@ -33,6 +34,7 @@ public final class ProxyServer implements AutoCloseable {
     final InterceptGate gate;
     final Rewriter rewriter;
     final ScopeMatcher scope;
+    final Routing routing;
     final UpstreamClient upstream;
     private final Map<String, SslContext> serverContexts = new ConcurrentHashMap<>();
     private EventLoopGroup boss;
@@ -41,6 +43,12 @@ public final class ProxyServer implements AutoCloseable {
 
     public ProxyServer(Config config, CertificateAuthority ca, TrafficSink sink, InterceptGate gate,
                        Rewriter rewriter, ScopeMatcher scope) {
+        this(config, ca, sink, gate, rewriter, scope, Routing.DEFAULT);
+    }
+
+    public ProxyServer(Config config, CertificateAuthority ca, TrafficSink sink, InterceptGate gate,
+                       Rewriter rewriter, ScopeMatcher scope, Routing routing) {
+        this.routing = routing;
         this.config = config;
         this.ca = ca;
         this.sink = sink;

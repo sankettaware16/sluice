@@ -27,7 +27,12 @@ import io.netty.handler.ssl.SslContext;
 import io.netty.handler.ssl.SslContextBuilder;
 import io.netty.handler.ssl.SslHandler;
 import io.netty.handler.ssl.util.InsecureTrustManagerFactory;
+import io.netty.handler.proxy.HttpProxyHandler;
+import io.netty.handler.proxy.Socks5ProxyHandler;
 import io.netty.handler.timeout.ReadTimeoutHandler;
+import io.netty.resolver.NoopAddressResolverGroup;
+import dev.sluice.core.proxy.Routing;
+import java.net.InetSocketAddress;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -53,6 +58,10 @@ final class UpstreamClient {
     }
 
     CompletableFuture<Result> send(EventLoop loop, String host, int port, boolean useTls, HttpRequest req) {
+        return send(loop, host, port, useTls, req, Routing.DEFAULT);
+    }
+
+    CompletableFuture<Result> send(EventLoop loop, String host, int port, boolean useTls, HttpRequest req, Routing routing) {
         CompletableFuture<Result> done = new CompletableFuture<>();
         Target t = Target.parse(req.target(), host + ":" + port, useTls);
         FullHttpRequest out = new DefaultFullHttpRequest(
@@ -70,8 +79,13 @@ final class UpstreamClient {
         if (!sawLength && req.bodyUnsafe().length > 0) out.headers().set("Content-Length", req.bodyUnsafe().length);
         out.headers().set("Connection", "close");
 
-        new Bootstrap().group(loop).channel(NioSocketChannel.class).handler(new ChannelInitializer<SocketChannel>() {
+        Routing.Route route = routing.route(host, port);
+        String connectHost = routing.mapHost(host).orElse(host);
+        Bootstrap bootstrap = new Bootstrap().group(loop).channel(NioSocketChannel.class);
+        if (route.kind() != Routing.Kind.DIRECT) bootstrap.resolver(NoopAddressResolverGroup.INSTANCE);
+        bootstrap.handler(new ChannelInitializer<SocketChannel>() {
             @Override protected void initChannel(SocketChannel ch) throws Exception {
+                addRouteHandler(ch.pipeline(), route);
                 if (useTls) {
                     SSLEngine engine = tls.newEngine(ch.alloc(), host, port);
                     if (verify) {
@@ -103,12 +117,19 @@ final class UpstreamClient {
                         }
                     });
             }
-        }).connect(host, port).addListener(f -> {
+        });
+        bootstrap.connect(route.kind() == Routing.Kind.DIRECT ? new InetSocketAddress(connectHost, port)
+            : InetSocketAddress.createUnresolved(connectHost, port)).addListener(f -> {
             if (!f.isSuccess()) { done.completeExceptionally(f.cause()); return; }
             Channel ch = ((io.netty.channel.ChannelFuture) f).channel();
             ch.writeAndFlush(out).addListener(w -> { if (!w.isSuccess()) { done.completeExceptionally(w.cause()); ch.close(); } });
         });
         return done;
+    }
+
+    static void addRouteHandler(io.netty.channel.ChannelPipeline p, Routing.Route route) {
+        if (route.kind() == Routing.Kind.HTTP_PROXY) p.addLast(new HttpProxyHandler(new InetSocketAddress(route.host(), route.port())));
+        else if (route.kind() == Routing.Kind.SOCKS5) p.addLast(new Socks5ProxyHandler(new InetSocketAddress(route.host(), route.port())));
     }
 
     static HttpResponse toModel(FullHttpResponse r) {

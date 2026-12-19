@@ -116,6 +116,9 @@ Deviations from spec (all in OPEN.md): messages are buffered and re-framed (chun
 Content-Length; transfer coding is not preserved on the wire); one upstream connection per exchange;
 CONNECT assumes TLS inside the tunnel; max body 32 MiB; verification so far is by automated tests with
 a Java client, not yet a real browser.
-Not built: HTTP/2 (+readable normalisation), WebSocket, TLS pass-through, invisible TLS via SNI, SOCKS
-(in/out), upstream proxy rules, per-host client certs, host mapping/DNS overrides, listener management
+Slice 2 added (tested): Routing interface (core) with host mapping, upstream HTTP proxy and SOCKS5 routes
+(Netty proxy handlers; the proxy resolves the target), TLS pass-through (blind relay, nothing logged),
+TunnelSniffer (TLS vs plain HTTP inside CONNECT). Browser runs: Chrome 151 and Firefox 161 verified.
+Not built: HTTP/2 (+readable normalisation), WebSocket, invisible TLS via SNI, SOCKS inbound,
+per-host client certs, DNS cache/IP preference, listener management
 and CA import/regenerate UI, streaming responses, keep-alive pooling, decompression views.

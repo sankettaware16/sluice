@@ -64,7 +64,7 @@ final class FrontendHandler extends SimpleChannelInboundHandler<FullHttpRequest>
         server.gate.request(rewritten).thenCompose(dec -> {
             if (dec instanceof InterceptGate.Drop) return CompletableFuture.<Object[]>failedFuture(new Dropped());
             HttpRequest toSend = ((InterceptGate.Forward<HttpRequest>) dec).message();
-            return server.upstream.send(loop, host, port, useTls, toSend).thenCompose(res -> {
+            return server.upstream.send(loop, host, port, useTls, toSend, server.routing).thenCompose(res -> {
                 HttpResponse rw = server.rewriter.rewriteResponse(res.response());
                 return server.gate.response(toSend, rw).thenApply(rd -> new Object[] {toSend, res, rd});
             });
@@ -92,15 +92,44 @@ final class FrontendHandler extends SimpleChannelInboundHandler<FullHttpRequest>
 
     private void connect(ChannelHandlerContext ctx, String authority) {
         Target t = Target.parse("/", authority, true);
+        boolean passThrough = server.routing.passThrough(t.host(), t.port());
         FullHttpResponse ok = new DefaultFullHttpResponse(HttpVersion.HTTP_1_1,
             new HttpResponseStatus(200, "Connection Established"));
         ctx.writeAndFlush(ok).addListener(f -> {
             if (!f.isSuccess()) { ctx.close(); return; }
-            try {
-                tunnelHost = t.host(); tunnelPort = t.port(); tls = true;
-                ctx.pipeline().addFirst("tls", new SslHandler(server.serverContextFor(t.host()).newEngine(ctx.alloc())));
-            } catch (RuntimeException e) { ctx.close(); }
+            tunnelHost = t.host(); tunnelPort = t.port();
+            if (passThrough) { relay(ctx, t.host(), t.port()); return; }
+            ctx.pipeline().addFirst("sniff", new TunnelSniffer(server, this, t.host()));
         });
+    }
+
+    void tunnelIsTls(boolean isTls) { this.tls = isTls; }
+
+    /** Blind byte relay for pass-through hosts: no interception, no content logging. */
+    private void relay(ChannelHandlerContext ctx, String host, int port) {
+        ctx.pipeline().remove("codec");
+        ctx.pipeline().remove("agg");
+        ctx.channel().config().setAutoRead(false);
+        io.netty.channel.Channel client = ctx.channel();
+        io.netty.bootstrap.Bootstrap b = new io.netty.bootstrap.Bootstrap().group(client.eventLoop())
+            .channel(io.netty.channel.socket.nio.NioSocketChannel.class);
+        dev.sluice.core.proxy.Routing.Route route = server.routing.route(host, port);
+        String connectHost = server.routing.mapHost(host).orElse(host);
+        if (route.kind() != dev.sluice.core.proxy.Routing.Kind.DIRECT) b.resolver(io.netty.resolver.NoopAddressResolverGroup.INSTANCE);
+        b.handler(new io.netty.channel.ChannelInitializer<io.netty.channel.socket.SocketChannel>() {
+            @Override protected void initChannel(io.netty.channel.socket.SocketChannel ch) {
+                UpstreamClient.addRouteHandler(ch.pipeline(), route);
+                ch.pipeline().addLast(new RelayHandler(client));
+            }
+        });
+        b.connect(route.kind() == dev.sluice.core.proxy.Routing.Kind.DIRECT
+            ? new java.net.InetSocketAddress(connectHost, port) : java.net.InetSocketAddress.createUnresolved(connectHost, port))
+            .addListener(f -> {
+                if (!f.isSuccess()) { client.close(); return; }
+                io.netty.channel.Channel up = ((io.netty.channel.ChannelFuture) f).channel();
+                client.pipeline().replace("proxy", "relay", new RelayHandler(up));
+                client.config().setAutoRead(true);
+            });
     }
 
     private static MessageMetadata meta(String remote, Optional<MessageMetadata.TlsInfo> tls) {

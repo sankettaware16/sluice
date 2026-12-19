@@ -61,9 +61,11 @@ class ProxyServerTest {
         originTls.start();
     }
 
+    Routing routing = Routing.DEFAULT;
+
     void startProxy() throws Exception {
         proxy = new ProxyServer(new ProxyServer.Config("127.0.0.1", 0, false, true), proxyCa,
-            (q, r, m) -> seen.add(new Seen(q, r, m)), queue, rewriter, (s, h, p, pa) -> true).start();
+            (q, r, m) -> seen.add(new Seen(q, r, m)), queue, rewriter, (s, h, p, pa) -> true, routing).start();
     }
 
     @AfterEach void down() {
@@ -169,5 +171,47 @@ class ProxyServerTest {
     private static void waitFor(java.util.function.BooleanSupplier c) throws InterruptedException {
         for (int i = 0; i < 100 && !c.getAsBoolean(); i++) Thread.sleep(50);
         assertTrue(c.getAsBoolean(), "condition not reached");
+    }
+
+    @Test void passThroughRelaysTlsUntouchedAndLogsNothing() throws Exception {
+        routing = new Routing() { @Override public boolean passThrough(String h, int p) { return h.equals("localhost"); } };
+        startProxy();
+        // client trusts only the ORIGIN CA: succeeds only if the proxy did not terminate TLS
+        KeyStore ks = KeyStore.getInstance("PKCS12");
+        ks.load(null, null);
+        ks.setCertificateEntry("ca", originCa.rootCertificate());
+        TrustManagerFactory tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+        tmf.init(ks);
+        SSLContext sc = SSLContext.getInstance("TLS");
+        sc.init(null, tmf.getTrustManagers(), null);
+        var c = HttpClient.newBuilder().proxy(ProxySelector.of(new InetSocketAddress("127.0.0.1", proxy.port()))).sslContext(sc).build();
+        var r = c.send(get("https://localhost:" + originTls.getAddress().getPort() + "/pt").build(), BodyHandlers.ofString());
+        assertEquals("hello GET /pt ", r.body());
+        assertTrue(seen.isEmpty());
+    }
+
+    @Test void hostMappingRedirectsConnectionButKeepsHostHeader() throws Exception {
+        routing = new Routing() { @Override public Optional<String> mapHost(String h) { return h.equals("fake.test") ? Optional.of("127.0.0.1") : Optional.empty(); } };
+        startProxy();
+        var r = client(false).send(get("http://fake.test:" + origin.getAddress().getPort() + "/h").build(), BodyHandlers.ofString());
+        assertEquals("hello GET /h ", r.body());
+        assertEquals("fake.test:" + origin.getAddress().getPort(), seen.get(0).req().headers().first("Host").orElseThrow());
+    }
+
+    @Test void upstreamHttpProxyChainCarriesPlainAndTlsTraffic() throws Exception {
+        // proxy B is the upstream proxy (no interception of its own tunnels' content beyond sniffing)
+        ProxyServer b = new ProxyServer(new ProxyServer.Config("127.0.0.1", 0, false, true), CertificateAuthority.generate("B"),
+            (q, r, m) -> { }, InterceptGate.PASS_THROUGH, Rewriter.IDENTITY, (s, h, p, pa) -> true,
+            new Routing() { @Override public boolean passThrough(String h, int p) { return true; } }).start();
+        try {
+            int bport = b.port();
+            routing = new Routing() { @Override public Route route(String h, int p) { return new Route(Kind.HTTP_PROXY, "127.0.0.1", bport); } };
+            startProxy();
+            var r = client(false).send(get("http://127.0.0.1:" + origin.getAddress().getPort() + "/chain").build(), BodyHandlers.ofString());
+            assertEquals("hello GET /chain ", r.body());
+            var s = client(true).send(get("https://localhost:" + originTls.getAddress().getPort() + "/chain-tls").build(), BodyHandlers.ofString());
+            assertEquals("hello GET /chain-tls ", s.body());
+            assertEquals(2, seen.size());
+        } finally { b.close(); }
     }
 }

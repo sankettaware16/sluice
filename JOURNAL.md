@@ -29,3 +29,5 @@
 - Next: browser verification (Firefox/Chromium via Xvfb), then HTTP/2, WebSocket, pass-through, SOCKS/upstream, client certs, host mapping.
 - §8D browser verification (2026-12-19): Chrome 151 headless (isolated NSS db with Sluice CA) loaded https://example.com through ProxyMain with chain validation and HTTP logging; Firefox 161 (isolated profile, CA via certutil) rendered https://example.org through it. certutil installed locally under ~/opt/nss. DoD item "HTTPS MITM works in Firefox and Chromium" met for HTTP/1.1; HTTP/2 to browsers is currently downgraded because ALPN offers http/1.1 only.
 - Still open in 8D: HTTP/2, WebSocket, pass-through, SOCKS, upstream proxy, client certs, host mapping.
+- §8D slice 2: Routing (mapHost, upstream HTTP/SOCKS5 proxy, pass-through), TunnelSniffer, RelayHandler. 34 tests green (ProxyServerTest 9).
+- Next: WebSocket relay + intercept (frame gate), then HTTP/2, then client certs; then §8E parity harness skeleton.
