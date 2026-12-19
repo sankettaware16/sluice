@@ -45,9 +45,9 @@ public final class IntruderPanel extends JPanel {
     }
 
     /** Attack types: Sniper, Battering Ram, Pitchfork, Cluster Bomb */
-    enum AttackType { SNIPER, BATTERING_RAM, PITCHFORK, CLUSTER_BOMB }
+    public enum AttackType { SNIPER, BATTERING_RAM, PITCHFORK, CLUSTER_BOMB }
 
-    static final class AttackTab extends JPanel {
+    public static final class AttackTab extends JPanel {
         private final MainWindow main;
         private final JTextArea templateEditor = new JTextArea();
         private final JTextArea payloads1 = new JTextArea("admin\ntest\nroot\n");
@@ -168,7 +168,7 @@ public final class IntruderPanel extends JPanel {
             return sb.toString();
         }
 
-        static List<int[]> findPositions(String template) {
+        public static List<int[]> findPositions(String template) {
             List<int[]> pos = new ArrayList<>();
             int i = 0;
             while (i < template.length()) {
@@ -182,7 +182,7 @@ public final class IntruderPanel extends JPanel {
             return pos;
         }
 
-        static List<String[]> generateCombinations(AttackType type, List<int[]> positions,
+        public static List<String[]> generateCombinations(AttackType type, List<int[]> positions,
                                                      List<String> set1, List<String> set2) {
             List<String[]> result = new ArrayList<>();
             if (positions.isEmpty()) return result;
@@ -229,7 +229,7 @@ public final class IntruderPanel extends JPanel {
             return result;
         }
 
-        static String fillTemplate(String template, List<int[]> positions, String[] payloads) {
+        public static String fillTemplate(String template, List<int[]> positions, String[] payloads) {
             StringBuilder sb = new StringBuilder(template);
             for (int i = positions.size() - 1; i >= 0; i--) {
                 int[] pos = positions.get(i);
