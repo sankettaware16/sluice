@@ -164,7 +164,7 @@ public final class RequestInsertionPoint {
     }
 
     private static String replaceJsonValue(String json, String key, String value) {
-        String pattern = "\"" + key + "\"\\s*:\\s*\"[^\"]*\"";
+        String pattern = "\"" + Pattern.quote(key) + "\"\\s*:\\s*(?:\"[^\"]*\"|\\d+(?:\\.\\d+)?|true|false|null)";
         return json.replaceFirst(pattern, "\"" + key + "\":\"" + escapeJson(value) + "\"");
     }
 

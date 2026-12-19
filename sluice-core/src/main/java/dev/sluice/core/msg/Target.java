@@ -21,11 +21,17 @@ public record Target(String scheme, String host, int port, String path, String q
         int port = scheme.equals("https") ? 443 : 80;
         if (host.startsWith("[")) {
             int end = host.indexOf(']');
-            if (host.length() > end + 2 && host.charAt(end + 1) == ':') port = Integer.parseInt(host.substring(end + 2));
-            host = host.substring(0, end + 1);
+            if (end < 0) end = host.length() - 1;
+            if (host.length() > end + 2 && host.charAt(end + 1) == ':') {
+                try { port = Integer.parseInt(host.substring(end + 2)); } catch (NumberFormatException ignored) {}
+            }
+            host = host.substring(1, end > 0 ? end : host.length());
         } else {
             int c = host.lastIndexOf(':');
-            if (c >= 0) { port = Integer.parseInt(host.substring(c + 1)); host = host.substring(0, c); }
+            if (c >= 0) {
+                try { port = Integer.parseInt(host.substring(c + 1)); } catch (NumberFormatException ignored) {}
+                host = host.substring(0, c);
+            }
         }
         int q = rest.indexOf('?');
         return new Target(scheme, host, port, q < 0 ? rest : rest.substring(0, q), q < 0 ? "" : rest.substring(q + 1));

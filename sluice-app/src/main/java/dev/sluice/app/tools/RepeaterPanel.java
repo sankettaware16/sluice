@@ -210,10 +210,12 @@ public final class RepeaterPanel extends JPanel {
                 return;
             }
             HttpRequest finalReq;
-            if (updateContentLength.isSelected() && req.bodyUnsafe().length > 0) {
+            if (updateContentLength.isSelected()) {
                 var newHeaders = new ArrayList<>(req.headers().entries());
                 newHeaders.removeIf(h -> h.name().equalsIgnoreCase("Content-Length"));
-                newHeaders.add(new HttpHeaders.Header("Content-Length", String.valueOf(req.bodyUnsafe().length)));
+                if (req.bodyUnsafe().length > 0) {
+                    newHeaders.add(new HttpHeaders.Header("Content-Length", String.valueOf(req.bodyUnsafe().length)));
+                }
                 finalReq = new HttpRequest(req.method(), req.target(), req.protocol(),
                         new HttpHeaders(newHeaders), req.bodyUnsafe(), req.streaming());
             } else {

@@ -117,26 +117,32 @@ public final class DecoderPanel extends JPanel {
         viewTabs.addTab("Hex", hexScroll);
         viewTabs.setSelectedIndex(1); // Default to Raw
 
-        // Sync pretty and raw
+        // Sync pretty and raw with guard to prevent infinite loop
         if (editable) {
+            final boolean[] syncing = {false};
             rawArea.getDocument().addDocumentListener(new DocumentListener() {
-                @Override public void insertUpdate(DocumentEvent e) { syncToOthers(rawArea, prettyArea, hexArea); }
-                @Override public void removeUpdate(DocumentEvent e) { syncToOthers(rawArea, prettyArea, hexArea); }
-                @Override public void changedUpdate(DocumentEvent e) { syncToOthers(rawArea, prettyArea, hexArea); }
+                @Override public void insertUpdate(DocumentEvent e) { doSync(); }
+                @Override public void removeUpdate(DocumentEvent e) { doSync(); }
+                @Override public void changedUpdate(DocumentEvent e) { doSync(); }
+                private void doSync() {
+                    if (syncing[0]) return;
+                    syncing[0] = true;
+                    try { syncToOthers(rawArea, prettyArea, hexArea); } finally { syncing[0] = false; }
+                }
             });
             prettyArea.getDocument().addDocumentListener(new DocumentListener() {
-                boolean updating;
                 @Override public void insertUpdate(DocumentEvent e) { sync(); }
                 @Override public void removeUpdate(DocumentEvent e) { sync(); }
                 @Override public void changedUpdate(DocumentEvent e) { sync(); }
                 private void sync() {
-                    if (updating) return;
-                    updating = true;
+                    if (syncing[0]) return;
+                    syncing[0] = true;
                     SwingUtilities.invokeLater(() -> {
-                        if (viewTabs.getSelectedIndex() == 0) {
-                            rawArea.setText(prettyArea.getText());
-                        }
-                        updating = false;
+                        try {
+                            if (viewTabs.getSelectedIndex() == 0) {
+                                rawArea.setText(prettyArea.getText());
+                            }
+                        } finally { syncing[0] = false; }
                     });
                 }
             });

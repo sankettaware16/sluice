@@ -1,5 +1,7 @@
 package dev.sluice.app.scanner;
 
+import java.net.InetSocketAddress;
+import java.net.ProxySelector;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -26,6 +28,7 @@ public final class Crawler {
         this.client = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(10))
                 .followRedirects(HttpClient.Redirect.NORMAL)
+                .proxy(ProxySelector.of(new InetSocketAddress("127.0.0.1", 8080)))
                 .build();
     }
 
@@ -100,7 +103,8 @@ public final class Crawler {
                 URI resolved = base.resolve(href);
                 String normalized = resolved.getScheme() + "://" + resolved.getHost()
                         + (resolved.getPort() > 0 ? ":" + resolved.getPort() : "")
-                        + (resolved.getPath() != null ? resolved.getPath() : "/");
+                        + (resolved.getRawPath() != null ? resolved.getRawPath() : "/")
+                        + (resolved.getRawQuery() != null ? "?" + resolved.getRawQuery() : "");
                 links.add(normalized);
             } catch (Exception ignored) {}
         }

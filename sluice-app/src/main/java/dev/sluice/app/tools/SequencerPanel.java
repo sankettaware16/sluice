@@ -47,6 +47,9 @@ public final class SequencerPanel extends JPanel {
     private volatile boolean running;
     private final List<String> tokens = new ArrayList<>();
 
+    // Manual load results (field so analyseTokens can target it)
+    private final JTextArea manualResults = new JTextArea();
+
     // Live capture controls
     private final DefaultTableModel captureModel;
     private final JTextField headerField = new JTextField("Set-Cookie", 20);
@@ -248,7 +251,7 @@ public final class SequencerPanel extends JPanel {
                 String t = line.trim();
                 if (!t.isEmpty()) tokens.add(t);
             }
-            analyseTokens();
+            analyseTokens(manualResults);
         });
         clearBtn.addActionListener(e -> manualInput.setText(""));
         loadFile.addActionListener(e -> {
@@ -271,7 +274,6 @@ public final class SequencerPanel extends JPanel {
 
         panel.add(top, BorderLayout.NORTH);
 
-        JTextArea manualResults = new JTextArea();
         manualResults.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
         manualResults.setEditable(false);
 
@@ -373,6 +375,7 @@ public final class SequencerPanel extends JPanel {
         tokens.clear();
         running = true;
         new Thread(() -> {
+            var loop = new io.netty.channel.nio.NioEventLoopGroup(1);
             try {
                 for (int i = 0; i < 100 && running; i++) {
                     HttpRequest req = parseSimpleRequest(requestEditor.getText().isEmpty()
@@ -380,28 +383,24 @@ public final class SequencerPanel extends JPanel {
                     if (req == null) break;
                     var host = req.headers().first("Host").orElse("localhost");
                     var t = dev.sluice.core.msg.Target.parse(req.target(), host, false);
-                    var loop = new io.netty.channel.nio.NioEventLoopGroup(1);
-                    try {
-                        var result = main.proxy().sendDirect(loop.next(), t.host(), t.port(),
-                                t.scheme().equals("https"), req).get();
-                        result.response().headers().first("Set-Cookie").ifPresent(tokens::add);
-                    } finally {
-                        loop.shutdownGracefully().sync();
-                    }
+                    var result = main.proxy().sendDirect(loop.next(), t.host(), t.port(),
+                            t.scheme().equals("https"), req).get();
+                    result.response().headers().first("Set-Cookie").ifPresent(tokens::add);
                     int n = tokens.size();
                     SwingUtilities.invokeLater(() -> statusLabel.setText("Captured: " + n + " tokens"));
                 }
             } catch (Exception ex) {
                 SwingUtilities.invokeLater(() -> statusLabel.setText("Error: " + ex.getMessage()));
             } finally {
+                loop.shutdownGracefully();
                 running = false;
-                SwingUtilities.invokeLater(this::analyseTokens);
+                SwingUtilities.invokeLater(() -> analyseTokens(results));
             }
         }).start();
     }
 
-    private void analyseTokens() {
-        if (tokens.isEmpty()) { results.setText("No tokens captured."); return; }
+    private void analyseTokens(JTextArea target) {
+        if (tokens.isEmpty()) { target.setText("No tokens captured."); return; }
         StringBuilder sb = new StringBuilder();
         sb.append("═══════════════════════════════════════════════════\n");
         sb.append("         SLUICE TOKEN ANALYSIS REPORT\n");
@@ -460,10 +459,16 @@ public final class SequencerPanel extends JPanel {
 
         int runs = 1;
         for (int i = 1; i < n; i++) if (bitStream[i] != bitStream[i - 1]) runs++;
-        double expectedRuns = (2.0 * ones * zeros) / n + 1;
-        double runsVariance = (2.0 * ones * zeros * (2.0 * ones * zeros - n)) / ((double) n * n * (n - 1));
-        double runsStat = runsVariance > 0 ? (runs - expectedRuns) / Math.sqrt(runsVariance) : 0;
-        boolean runsPass = Math.abs(runsStat) < 1.96;
+        boolean runsPass;
+        double runsStat = 0;
+        if (ones == 0 || zeros == 0 || n <= 1) {
+            runsPass = false;
+        } else {
+            double expectedRuns = (2.0 * ones * zeros) / n + 1;
+            double runsVariance = (2.0 * ones * zeros * (2.0 * ones * zeros - n)) / ((double) n * n * (n - 1));
+            runsStat = runsVariance > 0 ? (runs - expectedRuns) / Math.sqrt(runsVariance) : 0;
+            runsPass = Math.abs(runsStat) < 1.96;
+        }
         sb.append(String.format("  Runs test:           %s  (runs=%d, z=%.3f)\n",
                 runsPass ? "PASS" : "FAIL", runs, runsStat));
 
@@ -518,8 +523,8 @@ public final class SequencerPanel extends JPanel {
 
         sb.append("\n───────── Sample Tokens ─────────\n\n");
         tokens.stream().limit(20).forEach(t -> sb.append("  ").append(t).append("\n"));
-        results.setText(sb.toString());
-        results.setCaretPosition(0);
+        target.setText(sb.toString());
+        target.setCaretPosition(0);
     }
 
     private byte[] buildBitStream() {

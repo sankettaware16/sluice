@@ -8,7 +8,7 @@ import java.util.stream.Collectors;
 
 /** Thread-safe cookie jar that tracks cookies across proxy sessions. */
 public final class CookieJar {
-    private final Map<String, List<StoredCookie>> cookies = new ConcurrentHashMap<>();
+    private final Map<String, java.util.concurrent.CopyOnWriteArrayList<StoredCookie>> cookies = new ConcurrentHashMap<>();
 
     public record StoredCookie(String name, String value, String domain, String path,
                                boolean secure, boolean httpOnly, Instant expires) {
@@ -37,8 +37,7 @@ public final class CookieJar {
                 Instant expires = hc.getMaxAge() > 0 ? Instant.now().plusSeconds(hc.getMaxAge()) : null;
                 StoredCookie sc = new StoredCookie(hc.getName(), hc.getValue(), cookieDomain,
                         hc.getPath(), hc.getSecure(), hc.isHttpOnly(), expires);
-                cookies.computeIfAbsent(cookieDomain, k -> Collections.synchronizedList(new ArrayList<>()));
-                List<StoredCookie> domainCookies = cookies.get(cookieDomain);
+                List<StoredCookie> domainCookies = cookies.computeIfAbsent(cookieDomain, k -> new java.util.concurrent.CopyOnWriteArrayList<>());
                 domainCookies.removeIf(c -> c.name().equals(sc.name()) && Objects.equals(c.path(), sc.path()));
                 domainCookies.add(sc);
             }

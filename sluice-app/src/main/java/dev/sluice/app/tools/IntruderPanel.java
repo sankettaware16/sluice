@@ -212,8 +212,9 @@ public final class IntruderPanel extends JPanel {
             List<int[]> positions = findPositions(template);
 
             new Thread(() -> {
+                var loop = new io.netty.channel.nio.NioEventLoopGroup(2);
                 try {
-                    List<String[]> combos = generateCombinations(type, positions, set1, set2);
+                    List<String[]> combos = generateCombinations(type, positions, set1, set2, template);
                     int n = 0;
                     for (String[] combo : combos) {
                         if (!running.get()) break;
@@ -223,17 +224,12 @@ public final class IntruderPanel extends JPanel {
                         int num = n;
                         String payloadStr = String.join(", ", combo);
                         try {
-                            var loop = new io.netty.channel.nio.NioEventLoopGroup(1);
-                            try {
-                                var result = main.proxy().sendDirect(loop.next(), targetHost, targetPort,
-                                        targetTls, req).get();
-                                int status = result.response().status();
-                                int len = result.response().bodyUnsafe().length;
-                                SwingUtilities.invokeLater(() ->
-                                        resultsModel.addRow(new Object[]{num, payloadStr, status, len, ""}));
-                            } finally {
-                                loop.shutdownGracefully().sync();
-                            }
+                            var result = main.proxy().sendDirect(loop.next(), targetHost, targetPort,
+                                    targetTls, req).get();
+                            int status = result.response().status();
+                            int len = result.response().bodyUnsafe().length;
+                            SwingUtilities.invokeLater(() ->
+                                    resultsModel.addRow(new Object[]{num, payloadStr, status, len, ""}));
                         } catch (Exception ex) {
                             SwingUtilities.invokeLater(() ->
                                     resultsModel.addRow(new Object[]{num, payloadStr, "-", 0, ex.getMessage()}));
@@ -243,6 +239,7 @@ public final class IntruderPanel extends JPanel {
                     }
                 } finally {
                     running.set(false);
+                    loop.shutdownGracefully();
                     SwingUtilities.invokeLater(() -> statusLabel.setText("Finished"));
                 }
             }).start();
@@ -272,15 +269,19 @@ public final class IntruderPanel extends JPanel {
         }
 
         public static List<String[]> generateCombinations(AttackType type, List<int[]> positions,
-                                                     List<String> set1, List<String> set2) {
+                                                     List<String> set1, List<String> set2, String template) {
             List<String[]> result = new ArrayList<>();
             if (positions.isEmpty()) return result;
+            String[] baseValues = new String[positions.size()];
+            for (int i = 0; i < positions.size(); i++) {
+                int[] pos = positions.get(i);
+                baseValues[i] = template.substring(pos[0] + 1, pos[1] - 1);
+            }
             switch (type) {
                 case SNIPER -> {
                     for (int p = 0; p < positions.size(); p++) {
                         for (String payload : set1) {
-                            String[] combo = new String[positions.size()];
-                            for (int j = 0; j < positions.size(); j++) combo[j] = "";
+                            String[] combo = baseValues.clone();
                             combo[p] = payload;
                             result.add(combo);
                         }
@@ -296,20 +297,18 @@ public final class IntruderPanel extends JPanel {
                 case PITCHFORK -> {
                     int len = Math.min(set1.size(), set2.size());
                     for (int i = 0; i < len; i++) {
-                        String[] combo = new String[positions.size()];
+                        String[] combo = baseValues.clone();
                         combo[0] = set1.get(i);
-                        if (positions.size() > 1) combo[1] = i < set2.size() ? set2.get(i) : "";
-                        for (int j = 2; j < positions.size(); j++) combo[j] = "";
+                        if (positions.size() > 1) combo[1] = i < set2.size() ? set2.get(i) : baseValues[1];
                         result.add(combo);
                     }
                 }
                 case CLUSTER_BOMB -> {
                     for (String p1 : set1) {
                         for (String p2 : set2) {
-                            String[] combo = new String[positions.size()];
+                            String[] combo = baseValues.clone();
                             combo[0] = p1;
                             if (positions.size() > 1) combo[1] = p2;
-                            for (int j = 2; j < positions.size(); j++) combo[j] = "";
                             result.add(combo);
                         }
                     }

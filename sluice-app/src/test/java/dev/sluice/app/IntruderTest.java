@@ -7,46 +7,51 @@ import org.junit.jupiter.api.Test;
 
 class IntruderTest {
     @Test void sniperAttackGeneratesCorrectCombinations() {
-        List<int[]> positions = List.of(new int[]{0, 3}, new int[]{4, 7});
+        String template = "§abc§:§def§";
+        List<int[]> positions = IntruderPanel.AttackTab.findPositions(template);
         List<String> set1 = List.of("A", "B");
         var combos = IntruderPanel.AttackTab.generateCombinations(
-                IntruderPanel.AttackType.SNIPER, positions, set1, List.of());
-        // Sniper: for each position, cycle set1 (other positions blank)
-        assertEquals(4, combos.size()); // 2 positions * 2 payloads
-        assertEquals("A", combos.get(0)[0]); assertEquals("", combos.get(0)[1]);
-        assertEquals("B", combos.get(1)[0]); assertEquals("", combos.get(1)[1]);
-        assertEquals("", combos.get(2)[0]); assertEquals("A", combos.get(2)[1]);
-        assertEquals("", combos.get(3)[0]); assertEquals("B", combos.get(3)[1]);
+                IntruderPanel.AttackType.SNIPER, positions, set1, List.of(), template);
+        assertEquals(4, combos.size());
+        // Position 0 attacked, position 1 keeps base value "def"
+        assertEquals("A", combos.get(0)[0]); assertEquals("def", combos.get(0)[1]);
+        assertEquals("B", combos.get(1)[0]); assertEquals("def", combos.get(1)[1]);
+        // Position 1 attacked, position 0 keeps base value "abc"
+        assertEquals("abc", combos.get(2)[0]); assertEquals("A", combos.get(2)[1]);
+        assertEquals("abc", combos.get(3)[0]); assertEquals("B", combos.get(3)[1]);
     }
 
     @Test void batteringRamSamePayloadInAllPositions() {
-        List<int[]> positions = List.of(new int[]{0, 3}, new int[]{4, 7});
+        String template = "§abc§:§def§";
+        List<int[]> positions = IntruderPanel.AttackTab.findPositions(template);
         List<String> set1 = List.of("X", "Y");
         var combos = IntruderPanel.AttackTab.generateCombinations(
-                IntruderPanel.AttackType.BATTERING_RAM, positions, set1, List.of());
+                IntruderPanel.AttackType.BATTERING_RAM, positions, set1, List.of(), template);
         assertEquals(2, combos.size());
         assertEquals("X", combos.get(0)[0]); assertEquals("X", combos.get(0)[1]);
         assertEquals("Y", combos.get(1)[0]); assertEquals("Y", combos.get(1)[1]);
     }
 
     @Test void pitchforkPairsPayloadsFromBothSets() {
-        List<int[]> positions = List.of(new int[]{0, 3}, new int[]{4, 7});
+        String template = "§abc§:§def§";
+        List<int[]> positions = IntruderPanel.AttackTab.findPositions(template);
         List<String> set1 = List.of("A", "B", "C");
         List<String> set2 = List.of("1", "2");
         var combos = IntruderPanel.AttackTab.generateCombinations(
-                IntruderPanel.AttackType.PITCHFORK, positions, set1, set2);
-        assertEquals(2, combos.size()); // min(3, 2)
+                IntruderPanel.AttackType.PITCHFORK, positions, set1, set2, template);
+        assertEquals(2, combos.size());
         assertEquals("A", combos.get(0)[0]); assertEquals("1", combos.get(0)[1]);
         assertEquals("B", combos.get(1)[0]); assertEquals("2", combos.get(1)[1]);
     }
 
     @Test void clusterBombCartesianProduct() {
-        List<int[]> positions = List.of(new int[]{0, 3}, new int[]{4, 7});
+        String template = "§abc§:§def§";
+        List<int[]> positions = IntruderPanel.AttackTab.findPositions(template);
         List<String> set1 = List.of("A", "B");
         List<String> set2 = List.of("1", "2", "3");
         var combos = IntruderPanel.AttackTab.generateCombinations(
-                IntruderPanel.AttackType.CLUSTER_BOMB, positions, set1, set2);
-        assertEquals(6, combos.size()); // 2 * 3
+                IntruderPanel.AttackType.CLUSTER_BOMB, positions, set1, set2, template);
+        assertEquals(6, combos.size());
     }
 
     @Test void fillTemplateReplacesPositions() {

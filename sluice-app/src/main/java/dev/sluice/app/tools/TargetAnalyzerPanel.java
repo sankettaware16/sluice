@@ -265,14 +265,7 @@ public final class TargetAnalyzerPanel extends JPanel {
     }
 
     private ProxyPanel findProxyPanel() {
-        // Access via reflection-free approach: main exposes proxy panel
-        try {
-            var field = main.getClass().getDeclaredField("proxyPanel");
-            field.setAccessible(true);
-            return (ProxyPanel) field.get(main);
-        } catch (Exception e) {
-            return null;
-        }
+        return main.proxyPanel();
     }
 
     private static String str(Object o) {

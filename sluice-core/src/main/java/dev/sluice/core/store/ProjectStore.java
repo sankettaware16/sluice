@@ -101,7 +101,7 @@ public final class ProjectStore implements AutoCloseable {
         byte[] resp = rs.getBytes("response");
         String tls = rs.getString("tls_json");
         Optional<MessageMetadata.TlsInfo> ti = Optional.empty();
-        if (tls != null) { String[] p = tls.split("\u0001", -1); ti = Optional.of(new MessageMetadata.TlsInfo(p[0], p[1], p[2])); }
+        if (tls != null) { String[] p = tls.split("\u0001", -1); if (p.length >= 3) ti = Optional.of(new MessageMetadata.TlsInfo(p[0], p[1], p[2])); }
         MessageMetadata md = new MessageMetadata(MessageMetadata.Tool.valueOf(rs.getString("tool")),
             Instant.ofEpochMilli(rs.getLong("ts_ms")), rs.getString("remote"), ti);
         // comment column exists from schema v2; load() always runs on migrated projects

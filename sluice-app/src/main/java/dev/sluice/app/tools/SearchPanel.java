@@ -185,9 +185,7 @@ public final class SearchPanel extends JPanel {
 
         // Search proxy history
         try {
-            var proxyField = main.getClass().getDeclaredField("proxyPanel");
-            proxyField.setAccessible(true);
-            ProxyPanel proxyPanel = (ProxyPanel) proxyField.get(main);
+            ProxyPanel proxyPanel = main.proxyPanel();
             if (proxyPanel != null) {
                 JTable histTable = proxyPanel.historyTable();
                 var model = histTable.getModel();

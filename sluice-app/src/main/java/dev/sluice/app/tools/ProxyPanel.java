@@ -721,19 +721,22 @@ public final class ProxyPanel extends JPanel implements TrafficSink {
 
         main.incrementRequestCount();
 
-        if (resp != null && main.scanner() != null) {
-            var issues = main.scanner().passiveScan(request, resp, finalUrl);
-            if (!issues.isEmpty() && main.scannerPanel() != null) {
-                main.scannerPanel().notifyPassiveResult(issues);
-            }
-        }
-        if (main.targetPanel() != null) {
-            main.targetPanel().siteMapPanel().addEntry(finalUrl, request, resp);
-        }
         if (resp != null && main.cookieJar() != null) {
             String h = request.headers().first("Host").orElse("");
             resp.headers().all("Set-Cookie").forEach(sc -> main.cookieJar().store(h, sc));
         }
+        final var fResp = resp;
+        SwingUtilities.invokeLater(() -> {
+            if (fResp != null && main.scanner() != null) {
+                var issues = main.scanner().passiveScan(request, fResp, finalUrl);
+                if (!issues.isEmpty() && main.scannerPanel() != null) {
+                    main.scannerPanel().notifyPassiveResult(issues);
+                }
+            }
+            if (main.targetPanel() != null) {
+                main.targetPanel().siteMapPanel().addEntry(finalUrl, request, fResp);
+            }
+        });
     }
 
     @Override
@@ -758,6 +761,10 @@ public final class ProxyPanel extends JPanel implements TrafficSink {
 
     public int requestCount() {
         return entries.size();
+    }
+
+    public java.util.List<HistoryEntry> entries() {
+        return java.util.List.copyOf(entries);
     }
 
     public JTable historyTable() {

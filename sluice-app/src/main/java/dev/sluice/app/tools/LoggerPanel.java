@@ -186,7 +186,7 @@ public final class LoggerPanel extends JPanel {
             if (regex == null || regex.isEmpty()) {
                 sorter.setRowFilter(null);
             } else {
-                sorter.setRowFilter(RowFilter.regexFilter("(?i)" + regex));
+                sorter.setRowFilter(RowFilter.regexFilter("(?i)" + java.util.regex.Pattern.quote(regex)));
             }
         } catch (java.util.regex.PatternSyntaxException ignored) {}
     }

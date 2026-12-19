@@ -21,6 +21,7 @@ import java.util.jar.JarFile;
 /** Loads extension jars via ServiceLoader or jar manifest. */
 public final class ExtensionLoader {
     private final List<SluiceExtension> loaded = new CopyOnWriteArrayList<>();
+    private final List<URLClassLoader> classLoaders = new CopyOnWriteArrayList<>();
     private final List<HttpHandler> httpHandlers = new CopyOnWriteArrayList<>();
     private final List<ProxyListener> proxyListeners = new CopyOnWriteArrayList<>();
     private final List<ScanCheck> scanChecks = new CopyOnWriteArrayList<>();
@@ -33,6 +34,7 @@ public final class ExtensionLoader {
         try {
             URL url = jarPath.toUri().toURL();
             URLClassLoader cl = new URLClassLoader(new URL[]{url}, getClass().getClassLoader());
+            classLoaders.add(cl);
 
             String mainClass = null;
             try (JarFile jf = new JarFile(jarPath.toFile())) {
@@ -88,5 +90,9 @@ public final class ExtensionLoader {
         httpHandlers.clear();
         proxyListeners.clear();
         scanChecks.clear();
+        for (URLClassLoader cl : classLoaders) {
+            try { cl.close(); } catch (Exception ignored) {}
+        }
+        classLoaders.clear();
     }
 }

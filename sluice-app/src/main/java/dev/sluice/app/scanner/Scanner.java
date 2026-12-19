@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 /** Orchestrates passive and active scanning against traffic or targets. */
 public final class Scanner {
@@ -71,17 +72,27 @@ public final class Scanner {
         return found;
     }
 
-    /** Run active checks against a target using insertion points. */
+    /** Run active checks against a target using insertion points (parallelized via pool). */
     public List<ScanIssue> activeScan(HttpRequest baseReq, HttpResponse baseResp, String url,
                                        RequestSender sender) {
-        List<ScanIssue> found = new ArrayList<>();
         List<RequestInsertionPoint> points = RequestInsertionPoint.extract(baseReq);
+        List<Future<List<ScanIssue>>> futures = new ArrayList<>();
         for (ActiveCheck check : activeChecks) {
             for (RequestInsertionPoint point : points) {
-                try {
-                    found.addAll(check.check(baseReq, baseResp, url, point, sender));
-                } catch (Exception ignored) { }
+                futures.add(pool.submit(() -> {
+                    try {
+                        return check.check(baseReq, baseResp, url, point, sender);
+                    } catch (Exception e) {
+                        return List.of();
+                    }
+                }));
             }
+        }
+        List<ScanIssue> found = new ArrayList<>();
+        for (Future<List<ScanIssue>> f : futures) {
+            try {
+                found.addAll(f.get());
+            } catch (Exception ignored) { }
         }
         issues.addAll(found);
         return found;

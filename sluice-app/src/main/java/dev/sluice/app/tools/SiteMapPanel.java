@@ -63,10 +63,8 @@ public final class SiteMapPanel extends JPanel {
             String path = uri.getPath();
             if (path == null || path.isEmpty()) path = "/";
 
-            // Find or create host node
             DefaultMutableTreeNode hostNode = findOrCreateChild(root, siteKey);
 
-            // Split path and create nodes
             String[] segments = path.split("/");
             DefaultMutableTreeNode current = hostNode;
             for (String seg : segments) {
@@ -74,9 +72,12 @@ public final class SiteMapPanel extends JPanel {
                 current = findOrCreateChild(current, seg);
             }
 
-            // Store URL as user object on leaf
-            current.setUserObject(new TreeNodeData(segments.length > 0 ? segments[segments.length - 1] : "/", url));
-            treeModel.reload();
+            String leafName = "/";
+            for (int i = segments.length - 1; i >= 0; i--) {
+                if (!segments[i].isEmpty()) { leafName = segments[i]; break; }
+            }
+            current.setUserObject(new TreeNodeData(leafName, url));
+            treeModel.nodeChanged(current);
 
         } catch (Exception ignored) {}
     }
@@ -89,7 +90,9 @@ public final class SiteMapPanel extends JPanel {
             if (childName.equals(name)) return child;
         }
         DefaultMutableTreeNode node = new DefaultMutableTreeNode(new TreeNodeData(name, null));
+        int idx = parent.getChildCount();
         parent.add(node);
+        treeModel.nodesWereInserted(parent, new int[]{idx});
         return node;
     }
 

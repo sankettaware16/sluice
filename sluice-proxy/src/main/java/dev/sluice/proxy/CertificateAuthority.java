@@ -104,7 +104,11 @@ public final class CertificateAuthority {
             ks.load(null, null);
             ks.setKeyEntry("root", rootKey.getPrivate(), PASSWORD.toCharArray(), new java.security.cert.Certificate[] {root});
             Files.deleteIfExists(file);
-            Files.createFile(file, java.nio.file.attribute.PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
+            try {
+                Files.createFile(file, java.nio.file.attribute.PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
+            } catch (UnsupportedOperationException e) {
+                Files.createFile(file);
+            }
             try (var out = Files.newOutputStream(file)) { ks.store(out, PASSWORD.toCharArray()); }
         } catch (GeneralSecurityException e) { throw new IOException(e); }
     }

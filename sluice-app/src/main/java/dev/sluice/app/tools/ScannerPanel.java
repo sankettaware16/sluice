@@ -6,6 +6,8 @@ import dev.sluice.app.scanner.Crawler;
 import dev.sluice.app.scanner.Scanner;
 import dev.sluice.core.msg.HttpRequest;
 import dev.sluice.core.msg.HttpResponse;
+import dev.sluice.core.msg.HttpHeaders;
+import dev.sluice.core.msg.Protocol;
 import dev.sluice.core.store.ProjectStore;
 import java.awt.BorderLayout;
 import java.awt.Color;
@@ -181,17 +183,91 @@ public final class ScannerPanel extends JPanel {
 
     private void startActiveScan() {
         if (scanning.get()) return;
+        var historyEntries = main.proxyPanel().entries();
+        if (historyEntries.isEmpty()) {
+            JOptionPane.showMessageDialog(this, "No proxy history entries to scan.\nBrowse a target first to populate history.", "Active Scan", JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
         scanning.set(true);
         statusLabel.setText("Scanning...");
         progressBar.setVisible(true);
-        progressBar.setIndeterminate(true);
+        progressBar.setIndeterminate(false);
+        progressBar.setMaximum(historyEntries.size());
+        progressBar.setValue(0);
         new Thread(() -> {
             try {
-                var proxy = main.proxy();
+                Scanner.RequestSender sender = req -> {
+                    try {
+                        String target = req.target();
+                        java.net.URI uri = target.startsWith("http") ? java.net.URI.create(target)
+                                : java.net.URI.create("http://127.0.0.1" + target);
+                        var builder = java.net.http.HttpRequest.newBuilder()
+                                .uri(uri)
+                                .timeout(java.time.Duration.ofSeconds(15));
+                        String method = req.method();
+                        byte[] body = req.bodyUnsafe();
+                        if (body.length > 0) {
+                            builder.method(method, java.net.http.HttpRequest.BodyPublishers.ofByteArray(body));
+                        } else if ("POST".equalsIgnoreCase(method)) {
+                            builder.POST(java.net.http.HttpRequest.BodyPublishers.noBody());
+                        } else {
+                            builder.method(method, java.net.http.HttpRequest.BodyPublishers.noBody());
+                        }
+                        for (var h : req.headers().entries()) {
+                            String name = h.name();
+                            if (name.equalsIgnoreCase("host") || name.equalsIgnoreCase("content-length")) continue;
+                            try { builder.header(name, h.value()); } catch (Exception ignored) {}
+                        }
+                        var client = java.net.http.HttpClient.newBuilder()
+                                .followRedirects(java.net.http.HttpClient.Redirect.NEVER)
+                                .connectTimeout(java.time.Duration.ofSeconds(10))
+                                .build();
+                        var resp = client.send(builder.build(), java.net.http.HttpResponse.BodyHandlers.ofByteArray());
+                        var headers = new java.util.ArrayList<HttpHeaders.Header>();
+                        resp.headers().map().forEach((k, v) -> {
+                            if (k != null) v.forEach(val -> headers.add(new HttpHeaders.Header(k, val)));
+                        });
+                        return new HttpResponse(resp.statusCode(), "OK", Protocol.HTTP_1_1,
+                                new HttpHeaders(headers), resp.body(), false);
+                    } catch (Exception e) {
+                        return null;
+                    }
+                };
+                int done = 0;
+                int issuesBefore = scanner.issues().size();
+                for (var entry : historyEntries) {
+                    if (!scanning.get()) break;
+                    HttpRequest req = entry.req();
+                    HttpResponse resp = entry.resp();
+                    if (resp == null) { done++; continue; }
+
+                    String url = req.target();
+                    if (!url.contains("://") && entry.meta() != null && entry.meta().remoteAddress() != null) {
+                        String scheme = entry.meta().tls().isPresent() ? "https" : "http";
+                        url = scheme + "://" + entry.meta().remoteAddress() + url;
+                    }
+
+                    int queueRow = done;
+                    String host = req.headers().first("Host").orElse("-");
+                    addScanQueueEntry(host, "Scanning");
+
+                    var found = scanner.activeScan(req, resp, url, sender);
+                    if (!found.isEmpty()) addIssues(found);
+
+                    int issuesFound = scanner.issues().size() - issuesBefore;
+                    updateScanQueueEntry(queueRow, "Done", found.size(), "100%");
+
+                    done++;
+                    int fdone = done;
+                    SwingUtilities.invokeLater(() -> {
+                        progressBar.setValue(fdone);
+                        statusLabel.setText("Scanning " + fdone + "/" + historyEntries.size() + " — Issues: " + model.getRowCount());
+                    });
+                }
             } finally {
                 scanning.set(false);
                 SwingUtilities.invokeLater(() -> {
-                    statusLabel.setText("Issues: " + model.getRowCount());
+                    statusLabel.setText("Done — Issues: " + model.getRowCount());
                     progressBar.setVisible(false);
                     progressBar.setIndeterminate(false);
                 });
@@ -288,11 +364,12 @@ public final class ScannerPanel extends JPanel {
     }
 
     private void showDetail() {
-        int row = table.getSelectedRow();
-        if (row < 0) return;
+        int viewRow = table.getSelectedRow();
+        if (viewRow < 0) return;
+        int modelRow = table.convertRowIndexToModel(viewRow);
         List<ScanIssue> all = scanner.issues();
-        if (row >= all.size()) return;
-        ScanIssue issue = all.get(row);
+        if (modelRow >= all.size()) return;
+        ScanIssue issue = all.get(modelRow);
         StringBuilder sb = new StringBuilder();
         sb.append("Issue: ").append(issue.name()).append("\n");
         sb.append("━".repeat(60)).append("\n\n");

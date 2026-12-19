@@ -367,11 +367,10 @@ public final class DashboardPanel extends JPanel {
         });
     }
 
+    private final java.util.concurrent.atomic.AtomicInteger responsesProcessedCount = new java.util.concurrent.atomic.AtomicInteger(0);
     public void incrementResponsesProcessed() {
-        SwingUtilities.invokeLater(() -> {
-            int val = Integer.parseInt(responsesProcessedLabel.getText()) + 1;
-            responsesProcessedLabel.setText(String.valueOf(val));
-        });
+        int val = responsesProcessedCount.incrementAndGet();
+        SwingUtilities.invokeLater(() -> responsesProcessedLabel.setText(String.valueOf(val)));
     }
 
     public void setTaskStatus(String taskName, String status, String progress) {
