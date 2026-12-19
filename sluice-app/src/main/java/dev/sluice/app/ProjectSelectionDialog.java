@@ -5,6 +5,7 @@ import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
+import java.awt.Image;
 import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -12,6 +13,7 @@ import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.DefaultListModel;
+import javax.swing.ImageIcon;
 import javax.swing.JButton;
 import javax.swing.JDialog;
 import javax.swing.JFileChooser;
@@ -44,6 +46,23 @@ final class ProjectSelectionDialog extends JDialog {
 
         JPanel header = new JPanel();
         header.setLayout(new BoxLayout(header, BoxLayout.Y_AXIS));
+
+        // Brand logo (transparent background, no watermark)
+        try {
+            var iconUrl = getClass().getResource("/dev/sluice/app/sluice-icon.png");
+            if (iconUrl != null) {
+                setIconImage(new ImageIcon(iconUrl).getImage());
+            }
+            var logoUrl = getClass().getResource("/dev/sluice/app/sluice-icon.png");
+            if (logoUrl != null) {
+                ImageIcon raw = new ImageIcon(logoUrl);
+                Image scaled = raw.getImage().getScaledInstance(80, 80, Image.SCALE_SMOOTH);
+                JLabel logoLabel = new JLabel(new ImageIcon(scaled));
+                logoLabel.setAlignmentX(0);
+                header.add(logoLabel);
+                header.add(Box.createVerticalStrut(8));
+            }
+        } catch (Exception ignored) { }
 
         JLabel title = new JLabel("Sluice");
         title.setFont(new Font("SansSerif", Font.BOLD, 28));

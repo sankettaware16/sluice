@@ -5,7 +5,7 @@
   <artifactId>sluice-parent</artifactId>
   <version>0.1.0-SNAPSHOT</version>
   <packaging>pom</packaging>
-  <modules><module>sluice-core</module><module>sluice-proxy</module><module>sluice-api</module><module>sluice-app</module><module>parity</module></modules>
+  <modules><module>sluice-core</module><module>sluice-proxy</module><module>sluice-api</module><module>sluice-app</module></modules>
   <properties>
     <maven.compiler.release>21</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>

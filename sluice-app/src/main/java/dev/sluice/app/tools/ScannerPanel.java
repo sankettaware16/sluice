@@ -10,10 +10,13 @@ import dev.sluice.core.store.ProjectStore;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
+import java.awt.Dimension;
 import java.awt.Font;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import javax.swing.BorderFactory;
+import javax.swing.Box;
+import javax.swing.BoxLayout;
 import javax.swing.JButton;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
@@ -21,6 +24,7 @@ import javax.swing.JPanel;
 import javax.swing.JProgressBar;
 import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
+import javax.swing.JTabbedPane;
 import javax.swing.JTable;
 import javax.swing.JTextArea;
 import javax.swing.JToolBar;
@@ -37,6 +41,9 @@ public final class ScannerPanel extends JPanel {
     private final JLabel statusLabel = new JLabel("Idle");
     private final JProgressBar progressBar = new JProgressBar();
     private final AtomicBoolean scanning = new AtomicBoolean();
+    private final DefaultTableModel queueModel;
+    private final JTextArea requestDetail = new JTextArea();
+    private final JTextArea responseDetail = new JTextArea();
 
     public ScannerPanel(MainWindow main, Scanner scanner) {
         this.main = main;
@@ -73,27 +80,63 @@ public final class ScannerPanel extends JPanel {
         table = new JTable(model);
         table.getSelectionModel().addListSelectionListener(e -> showDetail());
 
-        // Color-coded severity column
         table.getColumnModel().getColumn(0).setCellRenderer(new SeverityCellRenderer());
         table.getColumnModel().getColumn(0).setPreferredWidth(90);
         table.getColumnModel().getColumn(0).setMaxWidth(110);
+        table.getColumnModel().getColumn(1).setCellRenderer(new ConfidenceCellRenderer());
         table.getColumnModel().getColumn(1).setPreferredWidth(90);
         table.getColumnModel().getColumn(1).setMaxWidth(110);
+        table.getColumnModel().getColumn(2).setPreferredWidth(220);
+        table.getColumnModel().getColumn(3).setPreferredWidth(300);
+        table.setRowHeight(22);
+        table.setShowGrid(false);
+        table.setIntercellSpacing(new Dimension(0, 0));
 
+        // Detail tabs: Advisory | Request | Response
         detailArea.setEditable(false);
         detailArea.setLineWrap(true);
         detailArea.setWrapStyleWord(true);
         detailArea.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
-        detailArea.setBackground(new Color(
-                detailArea.getBackground().getRed() - 10,
-                detailArea.getBackground().getGreen() - 10,
-                detailArea.getBackground().getBlue() - 5));
-        detailArea.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createTitledBorder("Issue detail"),
-                BorderFactory.createEmptyBorder(6, 8, 6, 8)));
+
+        requestDetail.setEditable(false);
+        requestDetail.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
+        responseDetail.setEditable(false);
+        responseDetail.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
+
+        JTabbedPane detailTabs = new JTabbedPane();
+        detailTabs.addTab("Advisory", new JScrollPane(detailArea));
+        detailTabs.addTab("Request", new JScrollPane(requestDetail));
+        detailTabs.addTab("Response", new JScrollPane(responseDetail));
+
+        // Scan queue
+        String[] queueCols = {"#", "Host", "Status", "Issues", "Progress"};
+        queueModel = new DefaultTableModel(queueCols, 0) {
+            @Override public boolean isCellEditable(int r, int c) { return false; }
+        };
+        JTable queueTable = new JTable(queueModel);
+        queueTable.setRowHeight(20);
+        queueTable.getColumnModel().getColumn(0).setPreferredWidth(30);
+        queueTable.getColumnModel().getColumn(1).setPreferredWidth(200);
+        queueTable.getColumnModel().getColumn(2).setPreferredWidth(80);
+        queueTable.getColumnModel().getColumn(3).setPreferredWidth(60);
+        queueTable.getColumnModel().getColumn(4).setPreferredWidth(80);
+
+        JPanel queuePanel = new JPanel(new BorderLayout());
+        JLabel queueTitle = new JLabel("  Scan queue");
+        queueTitle.setFont(queueTitle.getFont().deriveFont(Font.BOLD, 11f));
+        queueTitle.setOpaque(true);
+        queueTitle.setPreferredSize(new Dimension(0, 22));
+        queuePanel.add(queueTitle, BorderLayout.NORTH);
+        queuePanel.add(new JScrollPane(queueTable), BorderLayout.CENTER);
+
+        // Issues table on left, scan queue on right (top)
+        JSplitPane topSplit = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT,
+                new JScrollPane(table), queuePanel);
+        topSplit.setResizeWeight(0.7);
+        topSplit.setDividerLocation(700);
 
         JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT,
-                new JScrollPane(table), new JScrollPane(detailArea));
+                topSplit, detailTabs);
         split.setDividerLocation(300);
         add(split, BorderLayout.CENTER);
     }
@@ -251,20 +294,48 @@ public final class ScannerPanel extends JPanel {
         if (row >= all.size()) return;
         ScanIssue issue = all.get(row);
         StringBuilder sb = new StringBuilder();
-        sb.append("Issue: ").append(issue.name()).append("\n\n");
-        sb.append("Severity: ").append(issue.severity()).append("\n");
-        sb.append("Confidence: ").append(issue.confidence()).append("\n");
-        sb.append("URL: ").append(issue.url()).append("\n");
-        sb.append("Type: ").append(issue.issueType()).append("\n\n");
-        sb.append("Detail:\n").append(issue.detail()).append("\n\n");
+        sb.append("Issue: ").append(issue.name()).append("\n");
+        sb.append("━".repeat(60)).append("\n\n");
+        sb.append("Severity:    ").append(issue.severity()).append("\n");
+        sb.append("Confidence:  ").append(issue.confidence()).append("\n");
+        sb.append("URL:         ").append(issue.url()).append("\n");
+        sb.append("Type:        ").append(issue.issueType()).append("\n\n");
+        sb.append("─── Issue Detail ───\n").append(issue.detail()).append("\n\n");
         if (issue.remediation() != null && !issue.remediation().isEmpty()) {
-            sb.append("Remediation:\n").append(issue.remediation()).append("\n\n");
+            sb.append("─── Remediation ───\n").append(issue.remediation()).append("\n\n");
         }
         if (issue.background() != null && !issue.background().isEmpty()) {
-            sb.append("Background:\n").append(issue.background()).append("\n");
+            sb.append("─── Background ───\n").append(issue.background()).append("\n\n");
         }
+        sb.append("─── References ───\n");
+        sb.append("• OWASP Testing Guide\n");
+        sb.append("• CWE: ").append(issue.issueType()).append("\n");
         detailArea.setText(sb.toString());
         detailArea.setCaretPosition(0);
+
+        if (issue.evidence() != null && !issue.evidence().isEmpty()) {
+            requestDetail.setText(issue.evidence().get(0).toString());
+        } else {
+            requestDetail.setText("(no request data captured for this issue)");
+        }
+        responseDetail.setText("(response data shown when available)");
+    }
+
+    public void addScanQueueEntry(String host, String status) {
+        SwingUtilities.invokeLater(() -> {
+            int num = queueModel.getRowCount() + 1;
+            queueModel.addRow(new Object[]{num, host, status, "0", ""});
+        });
+    }
+
+    public void updateScanQueueEntry(int row, String status, int issues, String progress) {
+        SwingUtilities.invokeLater(() -> {
+            if (row < queueModel.getRowCount()) {
+                queueModel.setValueAt(status, row, 2);
+                queueModel.setValueAt(String.valueOf(issues), row, 3);
+                queueModel.setValueAt(progress, row, 4);
+            }
+        });
     }
 
     private static final class SeverityCellRenderer extends DefaultTableCellRenderer {
@@ -284,6 +355,24 @@ public final class ScannerPanel extends JPanel {
             } else if (!isSelected) {
                 c.setBackground(table.getBackground());
                 c.setForeground(table.getForeground());
+            }
+            return c;
+        }
+    }
+
+    private static final class ConfidenceCellRenderer extends DefaultTableCellRenderer {
+        @Override
+        public Component getTableCellRendererComponent(JTable table, Object value,
+                boolean isSelected, boolean hasFocus, int row, int column) {
+            Component c = super.getTableCellRendererComponent(table, value, isSelected, hasFocus, row, column);
+            if (!isSelected && value != null) {
+                String conf = value.toString().toUpperCase();
+                switch (conf) {
+                    case "CERTAIN" -> c.setForeground(Color.WHITE);
+                    case "FIRM" -> c.setForeground(new Color(180, 180, 180));
+                    case "TENTATIVE" -> c.setForeground(new Color(120, 120, 120));
+                    default -> c.setForeground(table.getForeground());
+                }
             }
             return c;
         }

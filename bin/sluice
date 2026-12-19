@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Sluice — Open Source Security Testing Suite
+# Launch script for Linux / macOS
+
+set -e
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+SLUICE_HOME="$(dirname "$SCRIPT_DIR")"
+
+# Find Java 21+
+if [ -n "$JAVA_HOME" ]; then
+    JAVA="$JAVA_HOME/bin/java"
+elif command -v java &>/dev/null; then
+    JAVA="java"
+else
+    echo "Error: Java 21+ is required. Install it or set JAVA_HOME."
+    exit 1
+fi
+
+# Check Java version
+JAVA_VER=$("$JAVA" -version 2>&1 | head -1 | sed 's/.*"\([0-9]*\).*/\1/')
+if [ "$JAVA_VER" -lt 21 ] 2>/dev/null; then
+    echo "Error: Java 21+ is required (found Java $JAVA_VER)."
+    exit 1
+fi
+
+# Build classpath
+CP="$SLUICE_HOME/sluice-app/target/sluice-app-0.1.0-SNAPSHOT.jar"
+CP="$CP:$SLUICE_HOME/sluice-app/target/dependency/*"
+
+exec "$JAVA" \
+    -Xmx2g \
+    --add-opens java.desktop/javax.swing=ALL-UNNAMED \
+    -cp "$CP" \
+    dev.sluice.app.Sluice "$@"

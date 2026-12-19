@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Sluice
+Comment=Open Source Security Testing Suite
+Exec=sluice
+Icon=sluice
+Categories=Development;Security;Network;
+Terminal=false
+StartupWMClass=dev-sluice-app-Sluice
+Keywords=proxy;security;pentest;web;interceptor;scanner;

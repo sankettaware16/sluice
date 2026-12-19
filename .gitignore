@@ -1,3 +1,46 @@
-reference/
-*.jar
+# Build output
 target/
+*.class
+*.jar
+
+# IDE files
+.idea/
+*.iml
+.vscode/
+.project
+.classpath
+.settings/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Sluice runtime
+*.sluice
+.sluice/
+
+# Logs
+*.log
+
+# Reference materials (not for distribution)
+reference/
+parity/
+
+# Claude session data
+.claude/
+
+# Screen recordings
+*.webm
+*.mp4
+
+# Raw brand assets (processed versions are in resources)
+/sluice.png
+/sluice_Gif.gif
+sluice-app/src/main/resources/dev/sluice/app/sluice-logo.png
+sluice-app/src/main/resources/dev/sluice/app/sluice-logo.gif
+
+# Internal development notes
+JOURNAL.md
+OPEN.md
+prompt.md
+
