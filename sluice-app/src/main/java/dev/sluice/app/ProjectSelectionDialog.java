@@ -1,6 +1,7 @@
 package dev.sluice.app;
 
 import java.awt.BorderLayout;
+import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
@@ -22,7 +23,6 @@ import javax.swing.JScrollPane;
 import javax.swing.ListSelectionModel;
 import javax.swing.filechooser.FileNameExtensionFilter;
 
-/** First screen: pick an existing project or create a new one. */
 final class ProjectSelectionDialog extends JDialog {
     private static final Path PROJECTS_DIR = Path.of(System.getProperty("user.home"), ".sluice", "projects");
     private final DefaultListModel<String> model = new DefaultListModel<>();
@@ -32,7 +32,7 @@ final class ProjectSelectionDialog extends JDialog {
         setTitle("Sluice — Project Selection");
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
         setModal(false);
-        setMinimumSize(new Dimension(500, 400));
+        setMinimumSize(new Dimension(520, 440));
         setLocationRelativeTo(null);
         buildUi();
         refreshProjects();
@@ -40,30 +40,50 @@ final class ProjectSelectionDialog extends JDialog {
 
     private void buildUi() {
         JPanel content = new JPanel(new BorderLayout(12, 12));
-        content.setBorder(BorderFactory.createEmptyBorder(16, 16, 16, 16));
-
-        JLabel title = new JLabel("Sluice");
-        title.setFont(title.getFont().deriveFont(Font.BOLD, 24f));
-        JLabel subtitle = new JLabel("Web Security Testing Suite");
-        subtitle.setFont(subtitle.getFont().deriveFont(Font.PLAIN, 14f));
+        content.setBorder(BorderFactory.createEmptyBorder(20, 24, 20, 24));
 
         JPanel header = new JPanel();
         header.setLayout(new BoxLayout(header, BoxLayout.Y_AXIS));
+
+        JLabel title = new JLabel("Sluice");
+        title.setFont(new Font("SansSerif", Font.BOLD, 28));
+        title.setForeground(new Color(0xFF, 0x66, 0x33));
         header.add(title);
         header.add(Box.createVerticalStrut(4));
-        header.add(subtitle);
-        header.add(Box.createVerticalStrut(12));
+
+        JLabel tagline = new JLabel("Open Source Security Testing Suite");
+        tagline.setFont(new Font("SansSerif", Font.PLAIN, 14));
+        tagline.setForeground(new Color(0xAA, 0xAA, 0xAA));
+        header.add(tagline);
+        header.add(Box.createVerticalStrut(2));
+
+        JLabel version = new JLabel("v0.1.0 — Apache-2.0");
+        version.setFont(new Font("SansSerif", Font.PLAIN, 11));
+        version.setForeground(new Color(0x88, 0x88, 0x88));
+        header.add(version);
+        header.add(Box.createVerticalStrut(16));
+
+        JLabel recentLabel = new JLabel("Recent Projects");
+        recentLabel.setFont(new Font("SansSerif", Font.BOLD, 13));
+        header.add(recentLabel);
+        header.add(Box.createVerticalStrut(6));
+
         content.add(header, BorderLayout.NORTH);
 
         list.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        list.setFont(new Font("SansSerif", Font.PLAIN, 14));
+        list.setFixedCellHeight(28);
         JScrollPane scroll = new JScrollPane(list);
-        scroll.setPreferredSize(new Dimension(460, 200));
+        scroll.setPreferredSize(new Dimension(470, 220));
+        scroll.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(new Color(0x55, 0x55, 0x58), 1),
+                BorderFactory.createEmptyBorder(4, 4, 4, 4)));
         content.add(scroll, BorderLayout.CENTER);
 
-        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 8));
+        JButton tempBtn = new JButton("Temporary Project");
         JButton newBtn = new JButton("New Project");
         JButton openBtn = new JButton("Open");
-        JButton tempBtn = new JButton("Temporary Project");
 
         newBtn.addActionListener(e -> newProject());
         openBtn.addActionListener(e -> openSelected());

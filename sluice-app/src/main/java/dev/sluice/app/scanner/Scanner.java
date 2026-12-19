@@ -16,9 +16,21 @@ public final class Scanner {
     private final List<ScanIssue> issues = new CopyOnWriteArrayList<>();
     private final ExecutorService pool = Executors.newFixedThreadPool(4);
     private volatile boolean running;
+    private dev.sluice.app.collab.CollaboratorServer collaborator;
 
     public Scanner() {
         registerBuiltinChecks();
+    }
+
+    public Scanner(dev.sluice.app.collab.CollaboratorServer collaborator) {
+        this.collaborator = collaborator;
+        registerBuiltinChecks();
+    }
+
+    public void setCollaborator(dev.sluice.app.collab.CollaboratorServer collaborator) {
+        this.collaborator = collaborator;
+        activeChecks.add(new ActiveChecks.BlindXss(collaborator));
+        activeChecks.add(new ActiveChecks.BlindSsrf(collaborator));
     }
 
     private void registerBuiltinChecks() {
@@ -41,6 +53,10 @@ public final class Scanner {
         activeChecks.add(new ActiveChecks.ServerSideRequestForgery());
         activeChecks.add(new ActiveChecks.XxeInjection());
         activeChecks.add(new ActiveChecks.SstiDetection());
+        if (collaborator != null) {
+            activeChecks.add(new ActiveChecks.BlindXss(collaborator));
+            activeChecks.add(new ActiveChecks.BlindSsrf(collaborator));
+        }
     }
 
     /** Run passive checks on a completed exchange. */

@@ -9,19 +9,23 @@ import dev.sluice.core.msg.HttpResponse;
 import dev.sluice.core.store.ProjectStore;
 import java.awt.BorderLayout;
 import java.awt.Color;
+import java.awt.Component;
+import java.awt.Font;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
+import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
+import javax.swing.JProgressBar;
 import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
 import javax.swing.JTable;
 import javax.swing.JTextArea;
-import javax.swing.JTextField;
 import javax.swing.JToolBar;
 import javax.swing.SwingUtilities;
+import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
 
 public final class ScannerPanel extends JPanel {
@@ -31,6 +35,7 @@ public final class ScannerPanel extends JPanel {
     private final JTable table;
     private final JTextArea detailArea = new JTextArea();
     private final JLabel statusLabel = new JLabel("Idle");
+    private final JProgressBar progressBar = new JProgressBar();
     private final AtomicBoolean scanning = new AtomicBoolean();
 
     public ScannerPanel(MainWindow main, Scanner scanner) {
@@ -54,6 +59,11 @@ public final class ScannerPanel extends JPanel {
         toolbar.add(clearBtn);
         toolbar.addSeparator();
         toolbar.add(statusLabel);
+        toolbar.addSeparator();
+        progressBar.setIndeterminate(false);
+        progressBar.setVisible(false);
+        progressBar.setStringPainted(true);
+        toolbar.add(progressBar);
         add(toolbar, BorderLayout.NORTH);
 
         String[] cols = {"Severity", "Confidence", "Issue", "URL", "Type"};
@@ -63,9 +73,24 @@ public final class ScannerPanel extends JPanel {
         table = new JTable(model);
         table.getSelectionModel().addListSelectionListener(e -> showDetail());
 
+        // Color-coded severity column
+        table.getColumnModel().getColumn(0).setCellRenderer(new SeverityCellRenderer());
+        table.getColumnModel().getColumn(0).setPreferredWidth(90);
+        table.getColumnModel().getColumn(0).setMaxWidth(110);
+        table.getColumnModel().getColumn(1).setPreferredWidth(90);
+        table.getColumnModel().getColumn(1).setMaxWidth(110);
+
         detailArea.setEditable(false);
         detailArea.setLineWrap(true);
         detailArea.setWrapStyleWord(true);
+        detailArea.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
+        detailArea.setBackground(new Color(
+                detailArea.getBackground().getRed() - 10,
+                detailArea.getBackground().getGreen() - 10,
+                detailArea.getBackground().getBlue() - 5));
+        detailArea.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createTitledBorder("Issue detail"),
+                BorderFactory.createEmptyBorder(6, 8, 6, 8)));
 
         JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT,
                 new JScrollPane(table), new JScrollPane(detailArea));
@@ -76,11 +101,25 @@ public final class ScannerPanel extends JPanel {
     public void addIssues(List<ScanIssue> issues) {
         SwingUtilities.invokeLater(() -> {
             for (ScanIssue i : issues) {
-                model.addRow(new Object[]{i.severity(), i.confidence(), i.name(), i.url(), i.issueType()});
+                model.addRow(new Object[]{i.severity().name(), i.confidence().name(), i.name(), i.url(), i.issueType()});
                 persistIssue(i);
+                if (main != null) {
+                    var dash = getDashboard();
+                    if (dash != null) dash.addIssue(i.severity().name(), i.name(), i.url());
+                }
             }
             statusLabel.setText("Issues: " + model.getRowCount());
         });
+    }
+
+    private DashboardPanel getDashboard() {
+        try {
+            var field = MainWindow.class.getDeclaredField("dashboard");
+            field.setAccessible(true);
+            return (DashboardPanel) field.get(main);
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     private void persistIssue(ScanIssue issue) {
@@ -101,12 +140,18 @@ public final class ScannerPanel extends JPanel {
         if (scanning.get()) return;
         scanning.set(true);
         statusLabel.setText("Scanning...");
+        progressBar.setVisible(true);
+        progressBar.setIndeterminate(true);
         new Thread(() -> {
             try {
                 var proxy = main.proxy();
             } finally {
                 scanning.set(false);
-                SwingUtilities.invokeLater(() -> statusLabel.setText("Issues: " + model.getRowCount()));
+                SwingUtilities.invokeLater(() -> {
+                    statusLabel.setText("Issues: " + model.getRowCount());
+                    progressBar.setVisible(false);
+                    progressBar.setIndeterminate(false);
+                });
             }
         }).start();
     }
@@ -117,13 +162,24 @@ public final class ScannerPanel extends JPanel {
         if (seedUrl == null || seedUrl.isBlank()) return;
         scanning.set(true);
         statusLabel.setText("Crawling...");
+        progressBar.setVisible(true);
+        progressBar.setIndeterminate(true);
         new Thread(() -> {
             try {
                 Crawler crawler = new Crawler(url -> true, 2);
                 Crawler.CrawlResult result = crawler.crawl(seedUrl.trim());
-                SwingUtilities.invokeLater(() -> statusLabel.setText("Crawled " + result.discoveredUrls().size() + " URLs, scanning..."));
+                int total = result.discoveredUrls().size();
+                SwingUtilities.invokeLater(() -> {
+                    statusLabel.setText("Crawled " + total + " URLs, scanning...");
+                    progressBar.setIndeterminate(false);
+                    progressBar.setMaximum(total);
+                    progressBar.setValue(0);
+                });
+                int done = 0;
                 for (String url : result.discoveredUrls()) {
                     if (!scanning.get()) break;
+                    done++;
+                    int fdone = done;
                     try {
                         var client = java.net.http.HttpClient.newHttpClient();
                         var req = java.net.http.HttpRequest.newBuilder()
@@ -147,10 +203,14 @@ public final class ScannerPanel extends JPanel {
                         var issues = scanner.passiveScan(coreReq, coreResp, url);
                         if (!issues.isEmpty()) addIssues(issues);
                     } catch (Exception ignored) { }
+                    SwingUtilities.invokeLater(() -> progressBar.setValue(fdone));
                 }
             } finally {
                 scanning.set(false);
-                SwingUtilities.invokeLater(() -> statusLabel.setText("Issues: " + model.getRowCount()));
+                SwingUtilities.invokeLater(() -> {
+                    statusLabel.setText("Issues: " + model.getRowCount());
+                    progressBar.setVisible(false);
+                });
             }
         }).start();
     }
@@ -205,5 +265,27 @@ public final class ScannerPanel extends JPanel {
         }
         detailArea.setText(sb.toString());
         detailArea.setCaretPosition(0);
+    }
+
+    private static final class SeverityCellRenderer extends DefaultTableCellRenderer {
+        @Override
+        public Component getTableCellRendererComponent(JTable table, Object value,
+                boolean isSelected, boolean hasFocus, int row, int column) {
+            Component c = super.getTableCellRendererComponent(table, value, isSelected, hasFocus, row, column);
+            if (!isSelected && value != null) {
+                String sev = value.toString().toUpperCase();
+                switch (sev) {
+                    case "HIGH" -> { c.setBackground(new Color(180, 40, 40)); c.setForeground(Color.WHITE); }
+                    case "MEDIUM" -> { c.setBackground(new Color(200, 120, 20)); c.setForeground(Color.WHITE); }
+                    case "LOW" -> { c.setBackground(new Color(50, 100, 180)); c.setForeground(Color.WHITE); }
+                    case "INFORMATION", "INFO" -> { c.setBackground(new Color(100, 100, 100)); c.setForeground(Color.WHITE); }
+                    default -> { c.setBackground(table.getBackground()); c.setForeground(table.getForeground()); }
+                }
+            } else if (!isSelected) {
+                c.setBackground(table.getBackground());
+                c.setForeground(table.getForeground());
+            }
+            return c;
+        }
     }
 }
