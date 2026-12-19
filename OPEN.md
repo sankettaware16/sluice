@@ -1,0 +1,11 @@
+# OPEN
+- Phases 2, 4-9 not implemented: no spec per module yet, no proxy, tools, scanner, collaborator, extensions, MCP, UI, launcher, parity harness, packaging.
+- Edition delta is built from docs markers only; most tool sub-pages carry no marker (spec/01-feature-inventory.md).
+- No full-edition jar analysis by decision (spec/decisions/001); gated surface will be reconstructed from docs + OWASP/CWE.
+- Remaining unfetched scanner doc pages (spec/01-docs-scanner.md).
+- AI assistant: post-1.0 (decisions/003).
+- LICENSE/NOTICE/README not yet written.
+- CE UI walkthrough (spec/01-ce-walkthrough.md) not started; Phase 2 reconciliation gate not clean.
+- Per-issue gloss (183 entries, own words) due before scanner checks are implemented.
+- Persistence layer not built; HTTP/2 normalisation not built (model only).
+- JSON/XML insertion-point parsing (scanner side) not built.

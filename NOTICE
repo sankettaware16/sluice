@@ -1,0 +1,12 @@
+Sluice
+Copyright 2026 the Sluice contributors. Licensed under the Apache License 2.0.
+
+Third-party dependencies (appended as modules add them):
+- JUnit Jupiter 5.11.4 (test scope) - Eclipse Public License 2.0
+
+Sources and provenance: see README and spec/00-scope-and-sources.md.
+Sluice is not affiliated with or endorsed by PortSwigger. Black-box behavioural analysis
+of the Community Edition relies on the right to analyse documented functionality granted
+in its terms; no vendor code, UI strings, icons or branding are reproduced. Issue type IDs, names, typical
+severity and CWE mappings in spec/01-issue-catalogue.md are factual identifiers extracted
+from the Community archive listing; all descriptive prose is original.
