@@ -23,6 +23,9 @@ public final class ProjectStore implements AutoCloseable {
     public record StoredMessage(long id, HttpRequest request, Optional<HttpResponse> response,
                                 MessageMetadata metadata, String comment) { }
 
+    public record ScanIssueRow(long id, String url, String name, String severity, String confidence,
+                               String detail, String remediation, String issueType, String foundAt) { }
+
     private final Connection db;
     private final Path file;
     private final Object lock = new Object();
@@ -160,6 +163,39 @@ public final class ProjectStore implements AutoCloseable {
                 try { db.rollback(); } catch (SQLException ignored) { }
                 throw new StoreException(e);
             } finally { try { db.setAutoCommit(true); } catch (SQLException ignored) { } }
+        }
+    }
+
+    public long insertScanIssue(ScanIssueRow row) {
+        synchronized (lock) {
+            try (PreparedStatement ps = db.prepareStatement(
+                "INSERT INTO scan_issues(url, name, severity, confidence, detail, remediation, issue_type) VALUES(?,?,?,?,?,?,?)",
+                Statement.RETURN_GENERATED_KEYS)) {
+                ps.setString(1, row.url());
+                ps.setString(2, row.name());
+                ps.setString(3, row.severity());
+                ps.setString(4, row.confidence());
+                ps.setString(5, row.detail());
+                ps.setString(6, row.remediation());
+                ps.setString(7, row.issueType());
+                ps.executeUpdate();
+                try (ResultSet k = ps.getGeneratedKeys()) { k.next(); return k.getLong(1); }
+            } catch (SQLException e) { throw new StoreException(e); }
+        }
+    }
+
+    public List<ScanIssueRow> listScanIssues() {
+        synchronized (lock) {
+            List<ScanIssueRow> out = new ArrayList<>();
+            try (Statement s = db.createStatement();
+                 ResultSet rs = s.executeQuery("SELECT id, url, name, severity, confidence, detail, remediation, issue_type, found_at FROM scan_issues ORDER BY found_at DESC")) {
+                while (rs.next()) {
+                    out.add(new ScanIssueRow(rs.getLong("id"), rs.getString("url"), rs.getString("name"),
+                            rs.getString("severity"), rs.getString("confidence"), rs.getString("detail"),
+                            rs.getString("remediation"), rs.getString("issue_type"), rs.getString("found_at")));
+                }
+            } catch (SQLException e) { throw new StoreException(e); }
+            return out;
         }
     }
 

@@ -5,7 +5,11 @@
 - WebSocket relay with intercept and frame gate
 - HTTP/2 browser support via ALPN (normalised to h1 upstream)
 - Swing UI: project selection, dashboard, proxy, scanner, repeater, intruder, decoder, comparer, sequencer, logger, organizer
-- Scanner: 8 passive checks, 8 active checks, insertion point extraction, HTML+XML report generation
+- Target tab: site map (JTree auto-populated from proxy traffic), scope management (include/exclude regex rules)
+- Proxy: context menus (Send to Repeater/Intruder/Organizer, Add to Scope, Copy URL, Copy as cURL), regex history filtering, keyboard shortcuts (Ctrl+Shift+T/D/P/R/I)
+- CookieJar: thread-safe cookie store with domain/path/secure matching, Set-Cookie parsing, proxy integration
+- Scanner: 8 passive checks, 8 active checks, 9 insertion point types (URL params, body params, cookies, URL filename, XML attribute, multipart param, JSON nested, entire body, URL folder), HTML+XML report generation, scan issue SQLite persistence
+- Crawler: multi-threaded (4 threads, max 500 URLs, configurable depth), Crawl & Scan integration
 - Extension API (sluice-api): SluiceExtension, ScanCheck, HttpHandler, ProxyListener, InsertionPoint
 - Extension loader (jar via ServiceLoader or manifest)
 - Collaborator: self-hosted HTTP + DNS with payload generation
@@ -30,22 +34,13 @@
 
 ## Scanner gaps
 - Per-issue gloss (183 entries from spec/01-issue-catalogue.md, own words) not fully written
-- Active scanner crawler: no spider/crawler to discover target endpoints automatically
 - Scan scheduling and queuing: active scans are single-threaded per invocation
-- JSON/XML deep insertion point parsing: basic JSON key extraction only
-- Multipart form-data insertion points: not supported
 - Time-based blind SQL injection: not implemented (error-based only)
 - Blind XSS via Collaborator integration: not wired up
 - DOM-based vulnerability detection: not implemented (passive only on response body)
-- Scanner results persistence to project store: results live in memory only
 
 ## UI gaps
-- Context menus on proxy history (send to scanner, send to repeater, etc.): wired for repeater/intruder only
-- Proxy history filtering and search: not built
-- Site map / tree view: not built
 - Settings dialog: stub only
-- Target scope management UI: not built
-- Keyboard shortcuts: not configured
 
 ## Other gaps
 - CE UI walkthrough partial (spec/01-ce-walkthrough.md): populated tab states, context menus, remaining settings panes, modal dialogs not captured

@@ -8,6 +8,8 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** Concrete insertion point that can rebuild requests with injected payloads. */
 public final class RequestInsertionPoint {
@@ -34,6 +36,11 @@ public final class RequestInsertionPoint {
             case COOKIE -> replaceCookie(payload);
             case HEADER -> replaceHeader(payload);
             case URL_FILENAME -> replaceUrlFilename(payload);
+            case XML_ATTRIBUTE -> replaceXmlAttribute(payload);
+            case MULTIPART_PARAM -> replaceMultipartParam(payload);
+            case JSON_NESTED -> replaceJsonNested(payload);
+            case ENTIRE_BODY -> replaceEntireBody(payload);
+            case URL_FOLDER -> replaceUrlFolder(payload);
             default -> baseRequest;
         };
     }
@@ -87,6 +94,51 @@ public final class RequestInsertionPoint {
         String qs = qIdx >= 0 ? target.substring(qIdx) : "";
         int lastSlash = path.lastIndexOf('/');
         String newPath = lastSlash >= 0 ? path.substring(0, lastSlash + 1) + payload : payload;
+        return new HttpRequest(baseRequest.method(), newPath + qs, baseRequest.protocol(),
+                baseRequest.headers(), baseRequest.bodyUnsafe(), false);
+    }
+
+    private HttpRequest replaceXmlAttribute(String payload) {
+        String body = new String(baseRequest.bodyUnsafe(), StandardCharsets.UTF_8);
+        // Replace attribute value: name="old" -> name="payload"
+        String pattern = "(" + Pattern.quote(name) + "\\s*=\\s*\")[^\"]*\"";
+        String replaced = body.replaceFirst(pattern, "$1" + Matcher.quoteReplacement(payload) + "\"");
+        return baseRequest.withBody(replaced.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private HttpRequest replaceMultipartParam(String payload) {
+        String body = new String(baseRequest.bodyUnsafe(), StandardCharsets.UTF_8);
+        // Find the part with the matching name and replace its value
+        String partPattern = "(Content-Disposition:\\s*form-data;\\s*name=\"" + Pattern.quote(name) + "\"\\s*\r?\n\r?\n)[^\r\n-]*";
+        String replaced = body.replaceFirst(partPattern, "$1" + Matcher.quoteReplacement(payload));
+        return baseRequest.withBody(replaced.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private HttpRequest replaceJsonNested(String payload) {
+        String body = new String(baseRequest.bodyUnsafe(), StandardCharsets.UTF_8);
+        // name is the leaf key of a dotted path like "user.name"
+        String leafKey = name.contains(".") ? name.substring(name.lastIndexOf('.') + 1) : name;
+        body = replaceJsonValue(body, leafKey, payload);
+        return baseRequest.withBody(body.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private HttpRequest replaceEntireBody(String payload) {
+        return baseRequest.withBody(payload.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private HttpRequest replaceUrlFolder(String payload) {
+        String target = baseRequest.target();
+        int qIdx = target.indexOf('?');
+        String path = qIdx >= 0 ? target.substring(0, qIdx) : target;
+        String qs = qIdx >= 0 ? target.substring(qIdx) : "";
+        // name holds the 1-based folder index; baseValue holds the original segment
+        String[] segments = path.split("/", -1);
+        int idx;
+        try { idx = Integer.parseInt(name); } catch (NumberFormatException e) { return baseRequest; }
+        if (idx >= 0 && idx < segments.length) {
+            segments[idx] = payload;
+        }
+        String newPath = String.join("/", segments);
         return new HttpRequest(baseRequest.method(), newPath + qs, baseRequest.protocol(),
                 baseRequest.headers(), baseRequest.bodyUnsafe(), false);
     }
@@ -169,6 +221,46 @@ public final class RequestInsertionPoint {
             }
         });
 
+        // XML attributes (when Content-Type is XML)
+        if (body.length > 0 && (ct.contains("xml") || ct.contains("text/xml") || ct.contains("application/xml"))) {
+            String bodyStr2 = new String(body, StandardCharsets.UTF_8);
+            Pattern xmlAttr = Pattern.compile("(\\w+)\\s*=\\s*\"([^\"]*)\"");
+            Matcher xmlMatcher = xmlAttr.matcher(bodyStr2);
+            while (xmlMatcher.find()) {
+                String attrName = xmlMatcher.group(1);
+                String attrValue = xmlMatcher.group(2);
+                // Skip common non-value attributes
+                if (!attrName.equalsIgnoreCase("xmlns") && !attrName.equalsIgnoreCase("version")
+                        && !attrName.equalsIgnoreCase("encoding")) {
+                    points.add(new RequestInsertionPoint(InsertionPoint.Type.XML_ATTRIBUTE, attrName, attrValue, req));
+                }
+            }
+        }
+
+        // Multipart form-data parameters
+        if (body.length > 0 && ct.contains("multipart/form-data")) {
+            String bodyStr2 = new String(body, StandardCharsets.UTF_8);
+            Pattern partName = Pattern.compile("Content-Disposition:\\s*form-data;\\s*name=\"([^\"]+)\"(?:;\\s*filename=\"[^\"]*\")?\\s*\r?\n(?:[^\r\n]+\r?\n)*\r?\n([^\r\n-]*)", Pattern.CASE_INSENSITIVE);
+            Matcher partMatcher = partName.matcher(bodyStr2);
+            while (partMatcher.find()) {
+                String paramName = partMatcher.group(1);
+                String paramValue = partMatcher.group(2);
+                points.add(new RequestInsertionPoint(InsertionPoint.Type.MULTIPART_PARAM, paramName, paramValue, req));
+            }
+        }
+
+        // JSON nested values (dotted key paths)
+        if (body.length > 0 && ct.contains("json")) {
+            String bodyStr2 = new String(body, StandardCharsets.UTF_8);
+            extractJsonNested(bodyStr2, "", req, points);
+        }
+
+        // Entire body
+        if (body.length > 0) {
+            points.add(new RequestInsertionPoint(InsertionPoint.Type.ENTIRE_BODY,
+                    "body", new String(body, StandardCharsets.UTF_8), req));
+        }
+
         // URL filename
         String path = qIdx >= 0 ? target.substring(0, qIdx) : target;
         int lastSlash = path.lastIndexOf('/');
@@ -177,7 +269,72 @@ public final class RequestInsertionPoint {
                     "filename", path.substring(lastSlash + 1), req));
         }
 
+        // URL path folders
+        String[] segments = path.split("/", -1);
+        for (int i = 1; i < segments.length; i++) {
+            if (!segments[i].isEmpty()) {
+                // Skip the last segment (that's the filename)
+                if (i < segments.length - 1 || path.endsWith("/")) {
+                    points.add(new RequestInsertionPoint(InsertionPoint.Type.URL_FOLDER,
+                            String.valueOf(i), segments[i], req));
+                }
+            }
+        }
+
         return points;
+    }
+
+    private static void extractJsonNested(String json, String prefix, HttpRequest req, List<RequestInsertionPoint> points) {
+        // Simple recursive extraction of nested JSON string values with dotted key paths
+        int i = 0;
+        int braceDepth = 0;
+        boolean inObject = false;
+        while (i < json.length()) {
+            char c = json.charAt(i);
+            if (c == '{') { braceDepth++; inObject = true; }
+            else if (c == '}') { braceDepth--; }
+            if (!inObject) { i++; continue; }
+
+            int keyStart = json.indexOf('"', i);
+            if (keyStart < 0) break;
+            int keyEnd = json.indexOf('"', keyStart + 1);
+            if (keyEnd < 0) break;
+            String key = json.substring(keyStart + 1, keyEnd);
+            int colon = json.indexOf(':', keyEnd + 1);
+            if (colon < 0) break;
+            int valStart = colon + 1;
+            while (valStart < json.length() && json.charAt(valStart) == ' ') valStart++;
+            if (valStart >= json.length()) break;
+
+            String fullKey = prefix.isEmpty() ? key : prefix + "." + key;
+
+            if (json.charAt(valStart) == '"') {
+                int valEnd = json.indexOf('"', valStart + 1);
+                if (valEnd > 0) {
+                    String val = json.substring(valStart + 1, valEnd);
+                    if (fullKey.contains(".")) {
+                        points.add(new RequestInsertionPoint(InsertionPoint.Type.JSON_NESTED, fullKey, val, req));
+                    }
+                    i = valEnd + 1;
+                    continue;
+                }
+            } else if (json.charAt(valStart) == '{') {
+                // Find matching closing brace
+                int depth = 0;
+                int objStart = valStart;
+                int objEnd = valStart;
+                for (int j = valStart; j < json.length(); j++) {
+                    if (json.charAt(j) == '{') depth++;
+                    else if (json.charAt(j) == '}') { depth--; if (depth == 0) { objEnd = j + 1; break; } }
+                }
+                if (objEnd > objStart) {
+                    extractJsonNested(json.substring(objStart, objEnd), fullKey, req, points);
+                    i = objEnd;
+                    continue;
+                }
+            }
+            i = colon + 1;
+        }
     }
 
     private static void extractJsonKeys(String json, HttpRequest req, List<RequestInsertionPoint> points) {

@@ -2,6 +2,7 @@ package dev.sluice.app;
 
 import dev.sluice.app.scanner.Scanner;
 import dev.sluice.app.tools.*;
+import dev.sluice.core.http.CookieJar;
 import dev.sluice.core.proxy.InterceptGate;
 import dev.sluice.core.proxy.InterceptQueue;
 import dev.sluice.core.proxy.Rewriter;
@@ -29,6 +30,7 @@ public final class MainWindow extends JFrame {
     private CertificateAuthority ca;
     private ProxyServer proxy;
     private final InterceptQueue interceptQueue = new InterceptQueue();
+    private final CookieJar cookieJar = new CookieJar();
     private final JTabbedPane tabs = new JTabbedPane();
 
     // Tool panels
@@ -43,6 +45,7 @@ public final class MainWindow extends JFrame {
     private SequencerPanel sequencer;
     private OrganizerPanel organizer;
     private LoggerPanel logger;
+    private TargetPanel targetPanel;
 
     MainWindow(Path projectPath) {
         this.projectPath = projectPath;
@@ -117,6 +120,7 @@ public final class MainWindow extends JFrame {
     private void buildTabs() {
         dashboard = new DashboardPanel(this);
         proxyPanel = new ProxyPanel(this);
+        targetPanel = new TargetPanel(this);
         repeater = new RepeaterPanel(this);
         intruder = new IntruderPanel(this);
         scanner = new Scanner();
@@ -127,6 +131,7 @@ public final class MainWindow extends JFrame {
         organizer = new OrganizerPanel(this);
         logger = new LoggerPanel(this);
 
+        tabs.addTab("Target", targetPanel);
         tabs.addTab("Dashboard", dashboard);
         tabs.addTab("Proxy", proxyPanel);
         tabs.addTab("Scanner", scannerPanel);
@@ -139,6 +144,50 @@ public final class MainWindow extends JFrame {
         tabs.addTab("Organizer", organizer);
 
         getContentPane().add(tabs, BorderLayout.CENTER);
+
+        // Keyboard shortcuts
+        javax.swing.InputMap inputMap = tabs.getInputMap(javax.swing.JComponent.WHEN_IN_FOCUSED_WINDOW);
+        javax.swing.ActionMap actionMap = tabs.getActionMap();
+
+        // Ctrl+Shift+T -> Target
+        inputMap.put(javax.swing.KeyStroke.getKeyStroke("ctrl shift T"), "gotoTarget");
+        actionMap.put("gotoTarget", new javax.swing.AbstractAction() {
+            @Override public void actionPerformed(java.awt.event.ActionEvent e) {
+                tabs.setSelectedIndex(0);
+            }
+        });
+
+        // Ctrl+Shift+D -> Dashboard
+        inputMap.put(javax.swing.KeyStroke.getKeyStroke("ctrl shift D"), "gotoDashboard");
+        actionMap.put("gotoDashboard", new javax.swing.AbstractAction() {
+            @Override public void actionPerformed(java.awt.event.ActionEvent e) {
+                tabs.setSelectedIndex(1);
+            }
+        });
+
+        // Ctrl+Shift+P -> Proxy
+        inputMap.put(javax.swing.KeyStroke.getKeyStroke("ctrl shift P"), "gotoProxy");
+        actionMap.put("gotoProxy", new javax.swing.AbstractAction() {
+            @Override public void actionPerformed(java.awt.event.ActionEvent e) {
+                tabs.setSelectedIndex(2);
+            }
+        });
+
+        // Ctrl+Shift+R -> Repeater
+        inputMap.put(javax.swing.KeyStroke.getKeyStroke("ctrl shift R"), "gotoRepeater");
+        actionMap.put("gotoRepeater", new javax.swing.AbstractAction() {
+            @Override public void actionPerformed(java.awt.event.ActionEvent e) {
+                tabs.setSelectedIndex(4);
+            }
+        });
+
+        // Ctrl+Shift+I -> Intruder
+        inputMap.put(javax.swing.KeyStroke.getKeyStroke("ctrl shift I"), "gotoIntruder");
+        actionMap.put("gotoIntruder", new javax.swing.AbstractAction() {
+            @Override public void actionPerformed(java.awt.event.ActionEvent e) {
+                tabs.setSelectedIndex(5);
+            }
+        });
     }
 
     private void startProxy() {
@@ -159,15 +208,22 @@ public final class MainWindow extends JFrame {
     public CertificateAuthority ca() { return ca; }
     public Scanner scanner() { return scanner; }
     public ScannerPanel scannerPanel() { return scannerPanel; }
+    public TargetPanel targetPanel() { return targetPanel; }
+    public CookieJar cookieJar() { return cookieJar; }
 
-    void sendToRepeater(dev.sluice.core.msg.HttpRequest req) {
+    public void sendToRepeater(dev.sluice.core.msg.HttpRequest req) {
         repeater.addRequest(req);
         tabs.setSelectedComponent(repeater);
     }
 
-    void sendToIntruder(dev.sluice.core.msg.HttpRequest req) {
+    public void sendToIntruder(dev.sluice.core.msg.HttpRequest req) {
         intruder.addRequest(req);
         tabs.setSelectedComponent(intruder);
+    }
+
+    public void sendToOrganizer(dev.sluice.core.msg.HttpRequest req) {
+        organizer.addItem(req.target());
+        tabs.setSelectedComponent(organizer);
     }
 
     private void shutdown() {

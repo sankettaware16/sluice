@@ -19,6 +19,18 @@ final class Migrations {
         new String[] {
             "ALTER TABLE messages ADD COLUMN comment TEXT",
             "CREATE INDEX messages_tool_ts ON messages(tool, ts_ms)"
+        },
+        new String[] {
+            "CREATE TABLE IF NOT EXISTS scan_issues ("
+                + "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                + "url TEXT NOT NULL, "
+                + "name TEXT NOT NULL, "
+                + "severity TEXT NOT NULL, "
+                + "confidence TEXT NOT NULL, "
+                + "detail TEXT, "
+                + "remediation TEXT, "
+                + "issue_type TEXT, "
+                + "found_at TEXT DEFAULT CURRENT_TIMESTAMP)"
         });
 
     static final int LATEST = STEPS.size();

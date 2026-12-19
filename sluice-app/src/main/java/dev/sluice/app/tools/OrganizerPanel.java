@@ -13,6 +13,7 @@ import javax.swing.JSplitPane;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.JToolBar;
+import javax.swing.SwingUtilities;
 
 /** Organizes items for manual testing workflows. */
 public final class OrganizerPanel extends JPanel {
@@ -22,6 +23,10 @@ public final class OrganizerPanel extends JPanel {
 
     record OrgItem(String title, String notes, boolean done) {
         @Override public String toString() { return (done ? "[x] " : "[ ] ") + title; }
+    }
+
+    public void addItem(String title) {
+        SwingUtilities.invokeLater(() -> itemModel.addElement(new OrgItem(title, "", false)));
     }
 
     public OrganizerPanel(MainWindow main) {

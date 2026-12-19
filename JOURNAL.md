@@ -40,3 +40,11 @@
 - §8J done: Packaging. dist/sluice launcher script (finds Java 21+, builds classpath from lib/*.jar), dist/sluice.desktop entry, dist/install.sh installer (builds, copies jars+deps, symlinks to /usr/local/bin/sluice, installs .desktop, prints CA import instructions). maven-dependency-plugin copies runtime deps.
 - OPEN.md updated: comprehensive list of implemented features and known gaps.
 - DoD check: `grep -ri license src/` returns nothing. LICENSE, NOTICE, README present. All modules compile and 30 sluice-app + 5 parity + proxy tests green.
+- REA-driven feature implementation: analysed 263 Montoya API .java files from CE jar to discover missing features. Implemented via 3 parallel agents:
+  - **Target tab**: SiteMapPanel (JTree auto-populated from proxy traffic), TargetPanel (scope include/exclude regex rules)
+  - **Proxy enhancements**: 7-item context menu (Send to Repeater/Intruder/Organizer, Add to Scope, Copy URL, Copy as cURL), regex history filtering, site map + cookie jar integration
+  - **CookieJar**: thread-safe cookie store with domain/path/secure matching and Set-Cookie parsing
+  - **Crawler**: multi-threaded (4 threads, max 500 URLs, configurable depth), link extraction, feeds passive scanner
+  - **Scanner enhancements**: Crawl & Scan, Export Report (HTML/XML), scan_issues SQLite persistence (migration v3), 5 new insertion point types (XML_ATTRIBUTE, MULTIPART_PARAM, JSON_NESTED, ENTIRE_BODY, URL_FOLDER)
+  - **Keyboard shortcuts**: Ctrl+Shift+T/D/P/R/I for tab switching
+- Tests: 66 → 81, all green. Schema version 3.

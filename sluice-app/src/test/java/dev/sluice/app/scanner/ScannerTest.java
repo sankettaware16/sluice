@@ -181,4 +181,54 @@ class ScannerTest {
         List<ScanIssue> issues = scanner.activeScan(req, baseResp, "https://example.com/user?id=1", sender);
         assertTrue(issues.stream().anyMatch(i -> i.name().contains("SQL injection")));
     }
+
+    @Test void insertionPointEntireBody() {
+        HttpRequest req = new HttpRequest("POST", "/api", Protocol.HTTP_1_1,
+                new HttpHeaders(List.of(
+                        new HttpHeaders.Header("Host", "example.com"),
+                        new HttpHeaders.Header("Content-Type", "text/plain"))),
+                "original body".getBytes(StandardCharsets.UTF_8), false);
+        List<RequestInsertionPoint> points = RequestInsertionPoint.extract(req);
+        assertTrue(points.stream().anyMatch(p -> p.type() == dev.sluice.api.scanner.InsertionPoint.Type.ENTIRE_BODY));
+        RequestInsertionPoint bodyPoint = points.stream()
+                .filter(p -> p.type() == dev.sluice.api.scanner.InsertionPoint.Type.ENTIRE_BODY)
+                .findFirst().orElseThrow();
+        HttpRequest modified = bodyPoint.buildRequest("injected");
+        assertEquals("injected", new String(modified.bodyUnsafe(), StandardCharsets.UTF_8));
+    }
+
+    @Test void insertionPointUrlFolder() {
+        HttpRequest req = get("/api/v1/users",
+                List.of(new HttpHeaders.Header("Host", "example.com")));
+        List<RequestInsertionPoint> points = RequestInsertionPoint.extract(req);
+        assertTrue(points.stream().anyMatch(p -> p.type() == dev.sluice.api.scanner.InsertionPoint.Type.URL_FOLDER));
+    }
+
+    @Test void insertionPointXmlAttribute() {
+        HttpRequest req = new HttpRequest("POST", "/api", Protocol.HTTP_1_1,
+                new HttpHeaders(List.of(
+                        new HttpHeaders.Header("Host", "example.com"),
+                        new HttpHeaders.Header("Content-Type", "application/xml"))),
+                "<root name=\"test\" id=\"123\"/>".getBytes(StandardCharsets.UTF_8), false);
+        List<RequestInsertionPoint> points = RequestInsertionPoint.extract(req);
+        assertTrue(points.stream().anyMatch(p -> p.type() == dev.sluice.api.scanner.InsertionPoint.Type.XML_ATTRIBUTE
+                && p.name().equals("name")));
+    }
+
+    @Test void scanIssueStorePersistence() throws Exception {
+        java.nio.file.Path tmp = java.nio.file.Files.createTempFile("scan-persist", ".db");
+        java.nio.file.Files.delete(tmp);
+        try (var store = dev.sluice.core.store.ProjectStore.open(tmp)) {
+            var row = new dev.sluice.core.store.ProjectStore.ScanIssueRow(
+                    0, "https://example.com", "XSS", "HIGH", "CERTAIN",
+                    "Found reflected XSS", "Encode output", "xss", null);
+            long id = store.insertScanIssue(row);
+            assertTrue(id > 0);
+            var issues = store.listScanIssues();
+            assertEquals(1, issues.size());
+            assertEquals("XSS", issues.get(0).name());
+        } finally {
+            java.nio.file.Files.deleteIfExists(tmp);
+        }
+    }
 }

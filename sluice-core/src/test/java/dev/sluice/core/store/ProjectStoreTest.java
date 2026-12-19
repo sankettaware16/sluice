@@ -58,7 +58,7 @@ class ProjectStoreTest {
             id = insertV1(s);
         }
         try (ProjectStore s = ProjectStore.open(f)) {
-            assertEquals(2, s.schemaVersion());
+            assertEquals(3, s.schemaVersion());
             ProjectStore.StoredMessage m = s.load(id).orElseThrow();
             assertEquals(req(), m.request());
             assertNull(m.comment());
