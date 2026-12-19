@@ -150,7 +150,7 @@ public final class MainWindow extends JFrame {
                 }
             } catch (Exception ignored) {}
             JOptionPane.showMessageDialog(this,
-                    "Sluice 0.1.0\nOpen Source Security Testing Suite\nApache-2.0\n\nFree & open-source alternative to Burp Suite Professional.\nAll Pro features included — no paywall.",
+                    "Sluice 0.2.0\nOpen Source Security Testing Suite\nApache-2.0\n\nFree & open-source alternative to Burp Suite Professional.\nAll Pro features included — no paywall.",
                     "About Sluice", JOptionPane.INFORMATION_MESSAGE, aboutIcon);
         });
         sluice.add(about);
@@ -275,7 +275,7 @@ public final class MainWindow extends JFrame {
         brandLabel.setFont(new Font("SansSerif", Font.BOLD, 16));
         brandLabel.setForeground(ACCENT);
         brandPanel.add(brandLabel);
-        JLabel versionLabel = new JLabel("v0.1.0");
+        JLabel versionLabel = new JLabel("v0.2.0");
         versionLabel.setFont(new Font("SansSerif", Font.PLAIN, 10));
         versionLabel.setForeground(new Color(0x77, 0x77, 0x77));
         brandPanel.add(versionLabel);

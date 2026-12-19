@@ -778,7 +778,7 @@ public final class McpServer {
     static String jsonRpcResult(JsonElement id, Object result) {
         JsonObject resp = new JsonObject();
         resp.addProperty("jsonrpc", "2.0");
-        resp.add("id", id != null ? id : null);
+        resp.add("id", id != null ? id : com.google.gson.JsonNull.INSTANCE);
         resp.add("result", GSON.toJsonTree(result));
         return GSON.toJson(resp);
     }
@@ -789,7 +789,7 @@ public final class McpServer {
         error.addProperty("message", message);
         JsonObject resp = new JsonObject();
         resp.addProperty("jsonrpc", "2.0");
-        resp.add("id", id != null ? id : null);
+        resp.add("id", id != null ? id : com.google.gson.JsonNull.INSTANCE);
         resp.add("error", error);
         return GSON.toJson(resp);
     }

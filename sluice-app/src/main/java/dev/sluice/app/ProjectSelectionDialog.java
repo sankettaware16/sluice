@@ -76,7 +76,7 @@ final class ProjectSelectionDialog extends JDialog {
         header.add(tagline);
         header.add(Box.createVerticalStrut(2));
 
-        JLabel version = new JLabel("v0.1.0 — Apache-2.0");
+        JLabel version = new JLabel("v0.2.0 — Apache-2.0");
         version.setFont(new Font("SansSerif", Font.PLAIN, 11));
         version.setForeground(new Color(0x88, 0x88, 0x88));
         header.add(version);

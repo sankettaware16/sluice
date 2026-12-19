@@ -433,4 +433,47 @@ class ScannerTest {
             java.nio.file.Files.deleteIfExists(tmp);
         }
     }
+
+    @Test void scannerDefaultThreadCount() {
+        Scanner scanner = new Scanner();
+        assertEquals(8, scanner.threadCount());
+        scanner.shutdown();
+    }
+
+    @Test void scannerCustomThreadCount() {
+        Scanner scanner = new Scanner(4, null);
+        assertEquals(4, scanner.threadCount());
+        scanner.setThreadCount(16);
+        assertEquals(16, scanner.threadCount());
+        scanner.shutdown();
+    }
+
+    @Test void scannerRejectsInvalidThreadCount() {
+        Scanner scanner = new Scanner();
+        scanner.setThreadCount(0);
+        assertEquals(8, scanner.threadCount());
+        scanner.setThreadCount(100);
+        assertEquals(8, scanner.threadCount());
+        scanner.shutdown();
+    }
+
+    @Test void scannerCancellation() {
+        Scanner scanner = new Scanner();
+        assertFalse(scanner.isCancelled());
+        scanner.cancel();
+        assertTrue(scanner.isCancelled());
+        scanner.resetCancel();
+        assertFalse(scanner.isCancelled());
+        scanner.shutdown();
+    }
+
+    @Test void scannerRequestDelay() {
+        Scanner scanner = new Scanner();
+        assertEquals(0, scanner.requestDelayMs());
+        scanner.setRequestDelayMs(500);
+        assertEquals(500, scanner.requestDelayMs());
+        scanner.setRequestDelayMs(-10);
+        assertEquals(0, scanner.requestDelayMs());
+        scanner.shutdown();
+    }
 }

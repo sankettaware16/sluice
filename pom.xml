@@ -3,7 +3,7 @@
   <modelVersion>4.0.0</modelVersion>
   <groupId>dev.sluice</groupId>
   <artifactId>sluice-parent</artifactId>
-  <version>0.1.0-SNAPSHOT</version>
+  <version>0.2.0-SNAPSHOT</version>
   <packaging>pom</packaging>
   <modules><module>sluice-core</module><module>sluice-proxy</module><module>sluice-api</module><module>sluice-app</module></modules>
   <properties>

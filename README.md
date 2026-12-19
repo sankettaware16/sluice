@@ -13,7 +13,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-blue.svg" alt="License"></a>
   <img src="https://img.shields.io/badge/Java-21+-orange.svg" alt="Java 21+">
   <img src="https://img.shields.io/badge/Platform-Linux%20%7C%20macOS%20%7C%20Windows-lightgrey.svg" alt="Platform">
-  <img src="https://img.shields.io/badge/Version-0.1.1-green.svg" alt="Version">
+  <img src="https://img.shields.io/badge/Version-0.2.0-green.svg" alt="Version">
 </p>
 
 ---
@@ -79,7 +79,7 @@ Sluice provides 17 integrated tool panels accessible from a left sidebar, matchi
   - *Match and Replace* -- Automated request/response modification rules (headers, body, parameters).
   - *Proxy Settings* -- Listener configuration, request/response handling options, TLS pass-through.
 
-- **Scanner** -- Active and passive vulnerability scanning with 30+ issue categories, severity/confidence grading, CWE references, and HTML/XML report export. Configurable scan speed, accuracy, insertion points, and resource pools.
+- **Scanner** -- Active and passive vulnerability scanning with 29 checks (15 active + 14 passive) covering SQLi, XSS, command injection, path traversal, CRLF injection, NoSQL injection, LDAP injection, insecure deserialization, header injection, CSP quality, referrer policy, cacheable sensitive responses, SRI, JWT exposure, and vulnerable JS libraries. Severity/confidence grading, CWE references, and HTML/XML report export. Configurable scan speed, accuracy, insertion points, and resource pools.
 
 - **Intruder** -- Automated attack tool with four attack types (Sniper, Battering Ram, Pitchfork, Cluster Bomb), eight predefined payload sets (XSS, SQLi, command injection, path traversal, common passwords, fuzz strings, SSTI, SSRF), 14 payload processing rules, and **no rate limiting**.
 
@@ -113,7 +113,7 @@ Sluice provides 17 integrated tool panels accessible from a left sidebar, matchi
 
 ### AI Integration
 
-- **MCP Server** -- Built-in Model Context Protocol server exposes Sluice tools to AI assistants (Claude Code, etc.) over stdio JSON-RPC. Tools include: `get_proxy_history`, `get_request_detail`, `send_to_repeater`, `send_to_intruder`, `get_site_map`, `get_scan_issues`, `start_active_scan`, `get_cookies`, `decode`, `get_intercept_status`. Enable with `SLUICE_MCP=1` environment variable or `-Dsluice.mcp` JVM flag.
+- **MCP Server** -- Built-in Model Context Protocol server (v0.2.0) exposes 20 tools to AI assistants (Claude Code, etc.) over stdio JSON-RPC 2.0 with progress streaming. Tools include: `get_proxy_history`, `get_request_detail`, `send_to_repeater`, `send_to_intruder`, `get_site_map`, `get_scan_issues`, `start_active_scan`, `get_cookies`, `decode`, `get_intercept_status`, `search_responses`, `get_target_scope`, `add_to_scope`, `crawl_target`, `export_scan_report`, `get_session_cookies`, `run_macro`, `compare_responses`, `get_scan_progress`, `search_site_map`. JSON parsing via Gson with schema validation. Enable with `SLUICE_MCP=1` environment variable or `-Dsluice.mcp` JVM flag.
 
 ---
 
@@ -150,7 +150,7 @@ Sluice has been tested against real vulnerable applications to verify that every
 | Stability | **0 failures** over sustained load |
 | Max response size | **89KB+** (phpinfo) |
 | Build time | **1.6 seconds** |
-| Test suite | **33 tests, all passing** |
+| Test suite | **135 tests, all passing** |
 
 ### Quality Assurance
 
@@ -340,8 +340,9 @@ sluice-parent/
 
 | Library | Version | Purpose |
 |---|---|---|
-| Netty | 4.1.115 | Async HTTP proxy server |
+| Netty | 4.1.115 | Async HTTP proxy server (HTTP/1.1 + HTTP/2) |
 | BouncyCastle | 1.79 | X.509 certificate generation, TLS |
+| Gson | 2.11.0 | JSON parsing (MCP server) |
 | FlatLaf | 3.5.4 | Modern dark Swing look-and-feel |
 | SQLite JDBC | 3.47.1 | Project data persistence |
 | SLF4J | 1.7.36 | Logging facade |
@@ -405,6 +406,19 @@ You may obtain a copy of the License at
 ---
 
 ## Version History
+
+### v0.2.0 -- Depth & Maturity Release (2026-12-20)
+
+- **MCP Server expanded to 20 tools** with Gson-based JSON parsing (replacing hand-rolled parser) and progress streaming for long-running operations.
+- **Scanner deepened to 29 checks** (15 active + 14 passive): added CRLF injection, NoSQL injection, LDAP injection, insecure deserialization, header injection, CSP quality, referrer policy, cacheable sensitive responses, subresource integrity, JWT exposure, and vulnerable JS library detection.
+- **Intruder enhanced**: 14 payload processing rule types, configurable thread count (1-50), timing/word-count result columns, CSV export.
+- **Session macros**: real macro recording from live proxy traffic, replay with cookie chaining, session rule enforcement for scanner/intruder integration.
+- **Collaborator**: on-demand server creation, 10-second auto-poll timer, interaction de-duplication.
+- **Organizer**: JTable with priority levels (HIGH/MEDIUM/LOW), color-coded rendering, done tracking, Send to Repeater.
+- **SiteMap**: filter field, expand/collapse all, URL count, right-click context menu (Copy URL, Send to Repeater/Intruder, Add to Scope).
+- **Proxy performance**: configurable history size limit (100-100,000) with automatic eviction for large-traffic stability.
+- **HTTP/2 support** via ALPN negotiation in TunnelSniffer.
+- **135 unit tests** across all modules (30 core + 13 proxy + 92 app).
 
 ### v0.1.1 -- Hardened Release (2026-12-20)
 
