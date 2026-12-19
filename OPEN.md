@@ -9,3 +9,5 @@
 - Per-issue gloss (183 entries, own words) due before scanner checks are implemented.
 - Persistence layer not built; HTTP/2 normalisation not built (model only).
 - JSON/XML insertion-point parsing (scanner side) not built.
+- CE walkthrough partial (spec/01-ce-walkthrough.md): populated tab states, context menus, remaining settings panes (docs cover options) and modal dialogs not captured. Phase 2 gate stays NOT CLEAN until mapped.
+- Decision pending: opt-in update check for Sluice (CE phones home at startup).

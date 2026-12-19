@@ -48,6 +48,57 @@ queued), task log.
 ## Observed network behaviour
 - Startup: update check to the vendor service. Sluice: no phone-home; update check opt-in only (decision pending).
 
-## TO DO (this file continues)
+## Tabs (observed)
+- Target: sub-tabs Site map, Scope, Issues. Empty state offers learn-more and open-browser.
+- Proxy: sub-tabs Intercept, HTTP history, WebSockets history, Match and replace, plus a
+  Proxy settings link. Intercept toolbar: toggle intercept, Forward (with dropdown), Drop
+  (with dropdown); open-browser button; help; overflow menu. Default state: intercept off.
+- Intruder / Repeater: empty-state onboarding explaining "send a request here from anywhere"
+  (right-click > Send to ...), with dismiss-forever option.
+- Collaborator: locked in CE (upsell banner).
+- Sequencer: sub-tabs Live capture, Manual load, Sequencer settings. Live capture: request
+  list (Remove, Clear), Start live capture; token location (cookie, form field, custom
+  location with Configure).
+- Decoder: input area; Text/Hex toggle; Decode as..., Encode as..., Hash... dropdowns;
+  Smart decode; help.
+- Comparer: two item tables (select item 1, item 2) with Paste, Load, Remove, Clear;
+  Compare Words / Bytes.
+- Logger: capture-filter bar (memory limit 100MB; requests up to 1MB, responses up to 1MB),
+  logging on/off toggle; empty state.
+- Organizer: Collections side list with New and search; default collection Inbox.
+- Extensions: sub-tabs Installed, BApp Store, APIs, Custom scan checks, Bambda library,
+  Extensions settings. Installed: table (loaded, type, name, AI enabled, AI credits, system
+  impact, auto-reload), Add/Remove/Up/Down; details/output/errors panes.
+- Discover: onboarding content (set scope, map site, analyse surface, test) plus remote
+  marketing content (a vendor-service fetch; Sluice ships local help only).
+- Embedded-browser button and command-palette button in the tab bar; settings gear.
+
+## Settings dialog
+Search box; All / User / Project filter chips; expand/collapse all; "Manage global settings"
+menu. Tree: Tools (Proxy, Intruder, Repeater, Sequencer, Comparer, Burp's browser), Project,
+Sessions, Network, User interface, Suite, AI, Extensions; plus Configuration library link.
+Proxy pane: listeners table (running, interface, invisible, redirect, certificate, TLS
+protocols, HTTP/2 support) with Add/Edit/Remove; default listener 127.0.0.1:8080 with
+per-host certificate; Import/export CA certificate and Regenerate CA certificate; request
+interception rules table (enabled, operator, match type, relationship, condition) with
+Add/Edit/Remove/Up/Down. Default request rules: file extension does not match
+gif|jpg|png|css|js|ico... (enabled), request contains parameters (off), HTTP method does not
+match get|post (off), URL is in target scope (off); options: auto-fix missing/superfluous
+newlines (off), auto-update Content-Length (on); response interception rules (off) follow.
+
+## Runtime and on-disk behaviour
+- Listens on 127.0.0.1:8080 (proxy) and one extra loopback port on a random number.
+- User data under ~/.BurpSuite: user and workspace config JSON (separate files per edition),
+  ConfigLibrary, bambdas, bchecks, sessions (a per-process .run file), themes, updates,
+  embedded-browser profile and extension folders, dom-invader and navigation-recorder dirs,
+  plus tmp files in /tmp. Config is JSON.
+- Sluice: own directory (~/.config/sluice, ~/.local/share/sluice), no vendor paths.
+
+## Coverage status
+Covered: startup flow, main window, six menus, every top tab's empty state and toolbar,
+settings tree and Proxy pane. NOT covered (see OPEN.md): per-tab populated states, context
+menus, remaining settings panes (docs spec 01-docs-settings.md covers their options), modal
+dialogs (scan launcher, listener editor, rule editors).
+
 Per-tab screens, context menus, settings panes, dialogs, on-disk files, proxy default
 listener behaviour.

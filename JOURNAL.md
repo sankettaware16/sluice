@@ -18,3 +18,6 @@
 - Display ladder: DISPLAY=:1 present, Xvfb + import available, xdotool missing -> CE walkthrough feasible, deferred until after persistence.
 - Model rev 2 done (equality, Target/Params parsing, metadata, unsafe accessors, response serialisation); NOTICE amended. 12 tests green.
 - Next: persistence (SQLite JDBC, schema-versioned), then proxy engine spec, then CE walkthrough.
+- §8A done: xdotool in ~/opt/xdo (LD_LIBRARY_PATH=~/opt/xdo/usr/lib/x86_64-linux-gnu). Git repo initialised.
+- §8B partial: CE driven on Xvfb :99 (script in session scratchpad). Walkthrough covers startup, menus, tabs, settings tree, proxy pane, on-disk layout. Note: CE uses the real ~/.BurpSuite (HOME override ignored); only a session .run file was created and removed.
+- Next: §8C persistence (SQLite, schema v1->v2 migration test), then §8D engine spec.
