@@ -271,6 +271,29 @@ class ProxyServerTest {
         assertTrue(wsFrames.stream().anyMatch(f -> f.direction() == WebSocketFrame.Direction.SERVER_TO_CLIENT));
     }
 
+    @Test void http2ClientIsHandledAndNormalisedToHttp1Upstream() throws Exception {
+        startProxy();
+        // Build a client that trusts the proxy CA and requests HTTP/2.
+        KeyStore ks2 = KeyStore.getInstance("PKCS12");
+        ks2.load(null, null);
+        ks2.setCertificateEntry("ca", proxyCa.rootCertificate());
+        TrustManagerFactory tmf2 = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+        tmf2.init(ks2);
+        SSLContext sc2 = SSLContext.getInstance("TLS");
+        sc2.init(null, tmf2.getTrustManagers(), null);
+        var c = HttpClient.newBuilder()
+            .proxy(ProxySelector.of(new InetSocketAddress("127.0.0.1", proxy.port())))
+            .sslContext(sc2).version(HttpClient.Version.HTTP_2)
+            .connectTimeout(java.time.Duration.ofSeconds(5)).build();
+        // The origin is HTTP/1.1 only (HttpsServer doesn't speak h2), so this tests the
+        // h2-to-h1 normalisation path: browser speaks h2 to Sluice, Sluice speaks h1 to origin.
+        var r = c.send(get("https://localhost:" + originTls.getAddress().getPort() + "/h2test").build(), BodyHandlers.ofString());
+        assertEquals(200, r.statusCode());
+        assertTrue(r.body().contains("hello GET /h2test"));
+        assertEquals(1, seen.size());
+        assertEquals("GET", seen.get(0).req().method());
+    }
+
     @Test void upstreamHttpProxyChainCarriesPlainAndTlsTraffic() throws Exception {
         // proxy B is the upstream proxy (no interception of its own tunnels' content beyond sniffing)
         ProxyServer b = new ProxyServer(new ProxyServer.Config("127.0.0.1", 0, false, true), CertificateAuthority.generate("B"),

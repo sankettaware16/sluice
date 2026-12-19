@@ -31,7 +31,7 @@ Each module spec cites at least one public source.
 - Maven: 3.10.3 at ~/opt/maven — OK
 - OS: Linux x86_64 (Ubuntu 24.04)
 
-## Provenance enum (values: public-docs, behaviour, archive-listing, decompiled[reserved, unused])
+## Provenance enum (values: public-docs, behaviour, archive-listing, rea-analysis, decompiled[reserved, unused])
 
 Open-ended. `decompiled` is reserved in the schema and currently unused, so a
 later backfill needs no migration. Labels are a rewrite backlog, not a defence.

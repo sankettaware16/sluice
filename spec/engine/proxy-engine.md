@@ -127,6 +127,12 @@ WebSocketGate (hold/edit/forward/drop like InterceptGate), publishes to TrafficS
 and forwards to the peer channel. Sec-WebSocket-Extensions stripped to prevent double compression.
 Core: WebSocketGate interface + PASS_THROUGH default. TrafficSink extended with webSocketFrame/webSocketClosed.
 ProxyServer now accepts an optional WebSocketGate (defaults to PASS_THROUGH for backward compatibility).
-Not built: HTTP/2 (+readable normalisation), invisible TLS via SNI, SOCKS inbound,
+Slice 4 added (tested): HTTP/2 browser support via ALPN negotiation. TLS contexts now advertise
+both h2 and http/1.1. After TLS handshake, ApplicationProtocolNegotiationHandler installs either
+Http2FrameCodec+Http2MultiplexHandler (h2) or keeps existing HTTP/1.1 codecs. Http2FrontendHandler
+converts h2 pseudo-headers and data frames into the HTTP/1.1 model, runs the same intercept/rewrite
+pipeline, and sends responses back as h2 frames. Upstream is always HTTP/1.1 (normalisation).
+Protocol.HTTP_2 is set on the model for h2-originated requests.
+Not built: invisible TLS via SNI, SOCKS inbound,
 per-host client certs, DNS cache/IP preference, listener management
 and CA import/regenerate UI, streaming responses, keep-alive pooling, decompression views.

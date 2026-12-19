@@ -31,4 +31,5 @@
 - Still open in 8D: HTTP/2, WebSocket, pass-through, SOCKS, upstream proxy, client certs, host mapping.
 - §8D slice 2: Routing (mapHost, upstream HTTP/SOCKS5 proxy, pass-through), TunnelSniffer, RelayHandler. 34 tests green (ProxyServerTest 9).
 - §8D slice 3: WebSocket relay + intercept. WebSocketGate (core), WebSocketRelayHandler, WebSocketUpgradeHandler (proxy). Sec-WebSocket-Extensions stripped. TrafficSink extended for WS frames. 35 tests green (ProxyServerTest 10).
-- Next: HTTP/2 readable normalisation, then remaining engine features, then §8E parity harness skeleton.
+- §8D slice 4: HTTP/2 support. ALPN on listener TLS (h2 + http/1.1), Http2FrontendHandler normalises h2 to model, upstream stays HTTP/1.1. Decision 005: REA analysis of CE jar allowed by user. 36 tests green.
+- Next: remaining engine features (invisible TLS, SOCKS inbound, client certs, DNS, streaming, pooling), then §8E parity harness skeleton.

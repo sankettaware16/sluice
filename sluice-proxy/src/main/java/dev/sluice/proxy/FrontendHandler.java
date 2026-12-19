@@ -110,7 +110,7 @@ final class FrontendHandler extends SimpleChannelInboundHandler<FullHttpRequest>
             if (!f.isSuccess()) { ctx.close(); return; }
             tunnelHost = t.host(); tunnelPort = t.port();
             if (passThrough) { relay(ctx, t.host(), t.port()); return; }
-            ctx.pipeline().addFirst("sniff", new TunnelSniffer(server, this, t.host()));
+            ctx.pipeline().addFirst("sniff", new TunnelSniffer(server, this, t.host(), t.port()));
         });
     }
 

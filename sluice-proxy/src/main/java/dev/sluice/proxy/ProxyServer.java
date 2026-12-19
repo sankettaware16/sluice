@@ -15,8 +15,11 @@ import io.netty.channel.socket.SocketChannel;
 import io.netty.channel.socket.nio.NioServerSocketChannel;
 import io.netty.handler.codec.http.HttpObjectAggregator;
 import io.netty.handler.codec.http.HttpServerCodec;
+import io.netty.handler.ssl.ApplicationProtocolConfig;
+import io.netty.handler.ssl.ApplicationProtocolNames;
 import io.netty.handler.ssl.SslContext;
 import io.netty.handler.ssl.SslContextBuilder;
+import io.netty.handler.ssl.SslProvider;
 import java.net.InetSocketAddress;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -88,7 +91,13 @@ public final class ProxyServer implements AutoCloseable {
         return serverContexts.computeIfAbsent(host, h -> {
             try {
                 CertificateAuthority.Leaf l = ca.leafFor(h);
-                return SslContextBuilder.forServer(l.key(), l.cert(), l.root()).build();
+                return SslContextBuilder.forServer(l.key(), l.cert(), l.root())
+                    .applicationProtocolConfig(new ApplicationProtocolConfig(
+                        ApplicationProtocolConfig.Protocol.ALPN,
+                        ApplicationProtocolConfig.SelectorFailureBehavior.NO_ADVERTISE,
+                        ApplicationProtocolConfig.SelectedListenerFailureBehavior.ACCEPT,
+                        ApplicationProtocolNames.HTTP_2, ApplicationProtocolNames.HTTP_1_1))
+                    .build();
             } catch (Exception e) { throw new IllegalStateException("TLS context for " + h, e); }
         });
     }
