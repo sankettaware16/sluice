@@ -2,6 +2,7 @@ Sluice
 Copyright 2026 the Sluice contributors. Licensed under the Apache License 2.0.
 
 Third-party dependencies (appended as modules add them):
+- sqlite-jdbc 3.47.1.0 (org.xerial) - Apache License 2.0; bundles SQLite (public domain)
 - JUnit Jupiter 5.11.4 (test scope) - Eclipse Public License 2.0
 
 Sources and provenance: see README and spec/00-scope-and-sources.md.

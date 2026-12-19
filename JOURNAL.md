@@ -21,3 +21,5 @@
 - §8A done: xdotool in ~/opt/xdo (LD_LIBRARY_PATH=~/opt/xdo/usr/lib/x86_64-linux-gnu). Git repo initialised.
 - §8B partial: CE driven on Xvfb :99 (script in session scratchpad). Walkthrough covers startup, menus, tabs, settings tree, proxy pane, on-disk layout. Note: CE uses the real ~/.BurpSuite (HOME override ignored); only a session .run file was created and removed.
 - Next: §8C persistence (SQLite, schema v1->v2 migration test), then §8D engine spec.
+- §8C done: ProjectStore (SQLite WAL, user_version migrations v1->v2, lossless message codec, snapshot via VACUUM INTO, config export/import JSON). 18 tests green incl. reopen intact, v1->v2 migration, newer-schema refusal, atomic import.
+- Next: §8D engine spec (spec/engine/*.md) then build, module sluice-proxy.
