@@ -9,7 +9,21 @@ import com.sun.net.httpserver.HttpsServer;
 import dev.sluice.core.msg.HttpRequest;
 import dev.sluice.core.msg.HttpResponse;
 import dev.sluice.core.msg.MessageMetadata;
+import dev.sluice.core.msg.WebSocketFrame;
 import dev.sluice.core.proxy.*;
+import io.netty.bootstrap.ServerBootstrap;
+import io.netty.channel.Channel;
+import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.ChannelInitializer;
+import io.netty.channel.EventLoopGroup;
+import io.netty.channel.SimpleChannelInboundHandler;
+import io.netty.channel.nio.NioEventLoopGroup;
+import io.netty.channel.socket.SocketChannel;
+import io.netty.channel.socket.nio.NioServerSocketChannel;
+import io.netty.handler.codec.http.HttpObjectAggregator;
+import io.netty.handler.codec.http.HttpServerCodec;
+import io.netty.handler.codec.http.websocketx.TextWebSocketFrame;
+import io.netty.handler.codec.http.websocketx.WebSocketServerProtocolHandler;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.ProxySelector;
@@ -20,6 +34,8 @@ import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -36,12 +52,15 @@ class ProxyServerTest {
     CertificateAuthority proxyCa = CertificateAuthority.generate("Proxy CA");
     CertificateAuthority originCa = CertificateAuthority.generate("Origin CA");
     List<Seen> seen = new CopyOnWriteArrayList<>();
+    List<WebSocketFrame> wsFrames = new CopyOnWriteArrayList<>();
     AtomicReference<String> originSawHeader = new AtomicReference<>();
     HttpServer origin;
     HttpsServer originTls;
     ProxyServer proxy;
     InterceptQueue queue = new InterceptQueue();
     Rewriter rewriter = Rewriter.IDENTITY;
+    EventLoopGroup wsGroup;
+    Channel wsServer;
 
     @BeforeEach void up() throws Exception {
         origin = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -64,14 +83,24 @@ class ProxyServerTest {
     Routing routing = Routing.DEFAULT;
 
     void startProxy() throws Exception {
+        TrafficSink sink = new TrafficSink() {
+            @Override public void completed(HttpRequest request, Optional<HttpResponse> response, MessageMetadata metadata) {
+                seen.add(new Seen(request, response, metadata));
+            }
+            @Override public void webSocketFrame(WebSocketFrame frame, String url, MessageMetadata metadata) {
+                wsFrames.add(frame);
+            }
+        };
         proxy = new ProxyServer(new ProxyServer.Config("127.0.0.1", 0, false, true), proxyCa,
-            (q, r, m) -> seen.add(new Seen(q, r, m)), queue, rewriter, (s, h, p, pa) -> true, routing).start();
+            sink, queue, rewriter, (s, h, p, pa) -> true, routing).start();
     }
 
     @AfterEach void down() {
         if (proxy != null) proxy.close();
         origin.stop(0);
         originTls.stop(0);
+        if (wsServer != null) wsServer.close().syncUninterruptibly();
+        if (wsGroup != null) wsGroup.shutdownGracefully(0, 2, TimeUnit.SECONDS).syncUninterruptibly();
     }
 
     void handle(HttpExchange ex) throws IOException {
@@ -196,6 +225,50 @@ class ProxyServerTest {
         var r = client(false).send(get("http://fake.test:" + origin.getAddress().getPort() + "/h").build(), BodyHandlers.ofString());
         assertEquals("hello GET /h ", r.body());
         assertEquals("fake.test:" + origin.getAddress().getPort(), seen.get(0).req().headers().first("Host").orElseThrow());
+    }
+
+    int startWsEchoServer() throws Exception {
+        wsGroup = new NioEventLoopGroup(1);
+        wsServer = new ServerBootstrap().group(wsGroup).channel(NioServerSocketChannel.class)
+            .childHandler(new ChannelInitializer<SocketChannel>() {
+                @Override protected void initChannel(SocketChannel ch) {
+                    ch.pipeline().addLast(new HttpServerCodec())
+                        .addLast(new HttpObjectAggregator(65536))
+                        .addLast(new WebSocketServerProtocolHandler("/ws"))
+                        .addLast(new SimpleChannelInboundHandler<TextWebSocketFrame>() {
+                            @Override protected void channelRead0(ChannelHandlerContext ctx, TextWebSocketFrame msg) {
+                                ctx.writeAndFlush(new TextWebSocketFrame("echo:" + msg.text()));
+                            }
+                        });
+                }
+            }).bind("127.0.0.1", 0).sync().channel();
+        return ((InetSocketAddress) wsServer.localAddress()).getPort();
+    }
+
+    @Test void webSocketFramesAreRelayedAndLogged() throws Exception {
+        int wsPort = startWsEchoServer();
+        startProxy();
+        CompletableFuture<String> received = new CompletableFuture<>();
+        java.net.http.WebSocket ws = HttpClient.newBuilder()
+            .proxy(ProxySelector.of(new InetSocketAddress("127.0.0.1", proxy.port())))
+            .connectTimeout(java.time.Duration.ofSeconds(5)).build()
+            .newWebSocketBuilder()
+            .buildAsync(URI.create("ws://127.0.0.1:" + wsPort + "/ws"),
+                new java.net.http.WebSocket.Listener() {
+                    @Override public CompletionStage<?> onText(java.net.http.WebSocket webSocket, CharSequence data, boolean last) {
+                        received.complete(data.toString());
+                        return CompletableFuture.completedFuture(null);
+                    }
+                }).get(10, TimeUnit.SECONDS);
+        ws.sendText("hello", true).get(5, TimeUnit.SECONDS);
+        assertEquals("echo:hello", received.get(10, TimeUnit.SECONDS));
+        ws.sendClose(java.net.http.WebSocket.NORMAL_CLOSURE, "bye").get(5, TimeUnit.SECONDS);
+        // The upgrade exchange and at least 2 frames (send + receive) should be logged.
+        waitFor(() -> !seen.isEmpty());
+        assertTrue(seen.get(0).req().headers().first("Upgrade").orElse("").equalsIgnoreCase("websocket"));
+        waitFor(() -> wsFrames.size() >= 2);
+        assertTrue(wsFrames.stream().anyMatch(f -> f.direction() == WebSocketFrame.Direction.CLIENT_TO_SERVER));
+        assertTrue(wsFrames.stream().anyMatch(f -> f.direction() == WebSocketFrame.Direction.SERVER_TO_CLIENT));
     }
 
     @Test void upstreamHttpProxyChainCarriesPlainAndTlsTraffic() throws Exception {

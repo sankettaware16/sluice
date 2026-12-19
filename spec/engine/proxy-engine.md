@@ -119,6 +119,14 @@ a Java client, not yet a real browser.
 Slice 2 added (tested): Routing interface (core) with host mapping, upstream HTTP proxy and SOCKS5 routes
 (Netty proxy handlers; the proxy resolves the target), TLS pass-through (blind relay, nothing logged),
 TunnelSniffer (TLS vs plain HTTP inside CONNECT). Browser runs: Chrome 151 and Firefox 161 verified.
-Not built: HTTP/2 (+readable normalisation), WebSocket, invisible TLS via SNI, SOCKS inbound,
+Slice 3 added (tested): WebSocket relay + intercept. FrontendHandler detects Upgrade: websocket and
+delegates to WebSocketUpgradeHandler, which opens an upstream connection, forwards the upgrade HTTP
+request, and on 101 swaps both pipelines to WebSocket frame codecs (WebSocket13FrameDecoder/Encoder).
+WebSocketRelayHandler converts Netty frames to the core WebSocketFrame model, runs each through a
+WebSocketGate (hold/edit/forward/drop like InterceptGate), publishes to TrafficSink.webSocketFrame,
+and forwards to the peer channel. Sec-WebSocket-Extensions stripped to prevent double compression.
+Core: WebSocketGate interface + PASS_THROUGH default. TrafficSink extended with webSocketFrame/webSocketClosed.
+ProxyServer now accepts an optional WebSocketGate (defaults to PASS_THROUGH for backward compatibility).
+Not built: HTTP/2 (+readable normalisation), invisible TLS via SNI, SOCKS inbound,
 per-host client certs, DNS cache/IP preference, listener management
 and CA import/regenerate UI, streaming responses, keep-alive pooling, decompression views.

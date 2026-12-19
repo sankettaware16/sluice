@@ -11,5 +11,5 @@
 - CE walkthrough partial (spec/01-ce-walkthrough.md): populated tab states, context menus, remaining settings panes (docs cover options) and modal dialogs not captured. Phase 2 gate stays NOT CLEAN until mapped.
 - Decision pending: opt-in update check for Sluice (CE phones home at startup).
 - HTTP/2 normalisation not built (model only).
-- Engine: HTTP/2 + readable normalisation, WebSocket, invisible TLS via SNI, SOCKS inbound, per-host client certs, DNS cache/IP preference, streaming, keep-alive pooling not built. Routing is an interface; rule-list UI and persistence of routing rules not built.
+- Engine: HTTP/2 + readable normalisation, invisible TLS via SNI, SOCKS inbound, per-host client certs, DNS cache/IP preference, streaming, keep-alive pooling not built. Routing is an interface; rule-list UI and persistence of routing rules not built.
 - Engine deviation: buffered re-framing (transfer coding not preserved), one upstream connection per exchange, CONNECT assumed TLS, 32 MiB body cap.

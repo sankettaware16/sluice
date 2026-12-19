@@ -54,7 +54,18 @@ final class FrontendHandler extends SimpleChannelInboundHandler<FullHttpRequest>
             Target t = Target.parse(model.target(), hh.get(), false);
             host = t.host(); port = t.port(); useTls = false;
         }
+
+        if (isWebSocketUpgrade(model)) {
+            WebSocketUpgradeHandler.upgrade(ctx, server, model, host, port, useTls);
+            return;
+        }
+
         exchange(ctx, model, host, port, useTls, keepAlive);
+    }
+
+    private static boolean isWebSocketUpgrade(HttpRequest req) {
+        return req.headers().first("Upgrade")
+                .map(v -> v.equalsIgnoreCase("websocket")).orElse(false);
     }
 
     private void exchange(ChannelHandlerContext ctx, HttpRequest original, String host, int port, boolean useTls, boolean keepAlive) {

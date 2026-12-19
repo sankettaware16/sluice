@@ -46,7 +46,7 @@ final class UpstreamClient {
     record Result(HttpResponse response, Optional<MessageMetadata.TlsInfo> tls) { }
 
     private final SslContext tls;
-    private final boolean verify;
+    final boolean verify;
 
     UpstreamClient(boolean verify) {
         this.verify = verify;

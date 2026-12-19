@@ -5,6 +5,7 @@ import dev.sluice.core.proxy.Rewriter;
 import dev.sluice.core.proxy.Routing;
 import dev.sluice.core.proxy.ScopeMatcher;
 import dev.sluice.core.proxy.TrafficSink;
+import dev.sluice.core.proxy.WebSocketGate;
 import io.netty.bootstrap.ServerBootstrap;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelInitializer;
@@ -35,6 +36,7 @@ public final class ProxyServer implements AutoCloseable {
     final Rewriter rewriter;
     final ScopeMatcher scope;
     final Routing routing;
+    final WebSocketGate wsGate;
     final UpstreamClient upstream;
     private final Map<String, SslContext> serverContexts = new ConcurrentHashMap<>();
     private EventLoopGroup boss;
@@ -43,12 +45,18 @@ public final class ProxyServer implements AutoCloseable {
 
     public ProxyServer(Config config, CertificateAuthority ca, TrafficSink sink, InterceptGate gate,
                        Rewriter rewriter, ScopeMatcher scope) {
-        this(config, ca, sink, gate, rewriter, scope, Routing.DEFAULT);
+        this(config, ca, sink, gate, rewriter, scope, Routing.DEFAULT, WebSocketGate.PASS_THROUGH);
     }
 
     public ProxyServer(Config config, CertificateAuthority ca, TrafficSink sink, InterceptGate gate,
                        Rewriter rewriter, ScopeMatcher scope, Routing routing) {
+        this(config, ca, sink, gate, rewriter, scope, routing, WebSocketGate.PASS_THROUGH);
+    }
+
+    public ProxyServer(Config config, CertificateAuthority ca, TrafficSink sink, InterceptGate gate,
+                       Rewriter rewriter, ScopeMatcher scope, Routing routing, WebSocketGate wsGate) {
         this.routing = routing;
+        this.wsGate = wsGate;
         this.config = config;
         this.ca = ca;
         this.sink = sink;
