@@ -42,8 +42,8 @@ import javax.net.ssl.SSLEngine;
 import javax.net.ssl.SSLParameters;
 
 /** One connection per exchange to the origin; closed after the response (no pooling yet). */
-final class UpstreamClient {
-    record Result(HttpResponse response, Optional<MessageMetadata.TlsInfo> tls) { }
+public final class UpstreamClient {
+    public record Result(HttpResponse response, Optional<MessageMetadata.TlsInfo> tls) { }
 
     private final SslContext tls;
     final boolean verify;

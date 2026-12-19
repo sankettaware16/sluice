@@ -32,4 +32,5 @@
 - §8D slice 2: Routing (mapHost, upstream HTTP/SOCKS5 proxy, pass-through), TunnelSniffer, RelayHandler. 34 tests green (ProxyServerTest 9).
 - §8D slice 3: WebSocket relay + intercept. WebSocketGate (core), WebSocketRelayHandler, WebSocketUpgradeHandler (proxy). Sec-WebSocket-Extensions stripped. TrafficSink extended for WS frames. 35 tests green (ProxyServerTest 10).
 - §8D slice 4: HTTP/2 support. ALPN on listener TLS (h2 + http/1.1), Http2FrontendHandler normalises h2 to model, upstream stays HTTP/1.1. Decision 005: REA analysis of CE jar allowed by user. 36 tests green.
-- Next: remaining engine features (invisible TLS, SOCKS inbound, client certs, DNS, streaming, pooling), then §8E parity harness skeleton.
+- §8F/§8J: Swing UI with FlatLaf. sluice-app module: Sluice launcher -> ProjectSelectionDialog -> MainWindow with tabs (Dashboard, Proxy, Repeater, Intruder, Decoder, Comparer, Sequencer, Logger, Organizer). Intruder has 4 attack types (Sniper, Battering Ram, Pitchfork, Cluster Bomb). Decoder has encode/decode/hash ops + smart decode chain. 36 tests green.
+- Next: extension API (dev.sluice.api), Collaborator, scanner framework, MCP server, packaging.

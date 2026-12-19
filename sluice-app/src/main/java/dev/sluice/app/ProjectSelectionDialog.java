@@ -1,0 +1,138 @@
+package dev.sluice.app;
+
+import java.awt.BorderLayout;
+import java.awt.Dimension;
+import java.awt.FlowLayout;
+import java.awt.Font;
+import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import javax.swing.BorderFactory;
+import javax.swing.Box;
+import javax.swing.BoxLayout;
+import javax.swing.DefaultListModel;
+import javax.swing.JButton;
+import javax.swing.JDialog;
+import javax.swing.JFileChooser;
+import javax.swing.JLabel;
+import javax.swing.JList;
+import javax.swing.JOptionPane;
+import javax.swing.JPanel;
+import javax.swing.JScrollPane;
+import javax.swing.ListSelectionModel;
+import javax.swing.filechooser.FileNameExtensionFilter;
+
+/** First screen: pick an existing project or create a new one. */
+final class ProjectSelectionDialog extends JDialog {
+    private static final Path PROJECTS_DIR = Path.of(System.getProperty("user.home"), ".sluice", "projects");
+    private final DefaultListModel<String> model = new DefaultListModel<>();
+    private final JList<String> list = new JList<>(model);
+
+    ProjectSelectionDialog() {
+        setTitle("Sluice — Project Selection");
+        setDefaultCloseOperation(DISPOSE_ON_CLOSE);
+        setModal(false);
+        setMinimumSize(new Dimension(500, 400));
+        setLocationRelativeTo(null);
+        buildUi();
+        refreshProjects();
+    }
+
+    private void buildUi() {
+        JPanel content = new JPanel(new BorderLayout(12, 12));
+        content.setBorder(BorderFactory.createEmptyBorder(16, 16, 16, 16));
+
+        JLabel title = new JLabel("Sluice");
+        title.setFont(title.getFont().deriveFont(Font.BOLD, 24f));
+        JLabel subtitle = new JLabel("Web Security Testing Suite");
+        subtitle.setFont(subtitle.getFont().deriveFont(Font.PLAIN, 14f));
+
+        JPanel header = new JPanel();
+        header.setLayout(new BoxLayout(header, BoxLayout.Y_AXIS));
+        header.add(title);
+        header.add(Box.createVerticalStrut(4));
+        header.add(subtitle);
+        header.add(Box.createVerticalStrut(12));
+        content.add(header, BorderLayout.NORTH);
+
+        list.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        JScrollPane scroll = new JScrollPane(list);
+        scroll.setPreferredSize(new Dimension(460, 200));
+        content.add(scroll, BorderLayout.CENTER);
+
+        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        JButton newBtn = new JButton("New Project");
+        JButton openBtn = new JButton("Open");
+        JButton tempBtn = new JButton("Temporary Project");
+
+        newBtn.addActionListener(e -> newProject());
+        openBtn.addActionListener(e -> openSelected());
+        tempBtn.addActionListener(e -> openTemporary());
+        list.addListSelectionListener(e -> openBtn.setEnabled(list.getSelectedIndex() >= 0));
+        list.addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override public void mouseClicked(java.awt.event.MouseEvent e) {
+                if (e.getClickCount() == 2) openSelected();
+            }
+        });
+        openBtn.setEnabled(false);
+
+        buttons.add(tempBtn);
+        buttons.add(newBtn);
+        buttons.add(openBtn);
+        content.add(buttons, BorderLayout.SOUTH);
+
+        setContentPane(content);
+        pack();
+    }
+
+    private void refreshProjects() {
+        model.clear();
+        try {
+            if (Files.isDirectory(PROJECTS_DIR)) {
+                try (var stream = Files.list(PROJECTS_DIR)) {
+                    stream.filter(p -> p.toString().endsWith(".sluice"))
+                          .sorted()
+                          .forEach(p -> model.addElement(p.getFileName().toString()));
+                }
+            }
+        } catch (Exception ignored) { }
+    }
+
+    private void newProject() {
+        JFileChooser fc = new JFileChooser(PROJECTS_DIR.toFile());
+        fc.setDialogTitle("Create New Sluice Project");
+        fc.setFileFilter(new FileNameExtensionFilter("Sluice Project (*.sluice)", "sluice"));
+        if (fc.showSaveDialog(this) == JFileChooser.APPROVE_OPTION) {
+            File f = fc.getSelectedFile();
+            if (!f.getName().endsWith(".sluice")) f = new File(f.getParentFile(), f.getName() + ".sluice");
+            try {
+                Files.createDirectories(PROJECTS_DIR);
+                launchMainWindow(f.toPath());
+            } catch (Exception ex) {
+                JOptionPane.showMessageDialog(this, "Failed to create project: " + ex.getMessage(),
+                        "Error", JOptionPane.ERROR_MESSAGE);
+            }
+        }
+    }
+
+    private void openSelected() {
+        String name = list.getSelectedValue();
+        if (name == null) return;
+        launchMainWindow(PROJECTS_DIR.resolve(name));
+    }
+
+    private void openTemporary() {
+        try {
+            Path tmp = Files.createTempFile("sluice-temp-", ".sluice");
+            launchMainWindow(tmp);
+        } catch (Exception ex) {
+            JOptionPane.showMessageDialog(this, "Failed to create temporary project: " + ex.getMessage(),
+                    "Error", JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    private void launchMainWindow(Path projectPath) {
+        dispose();
+        new MainWindow(projectPath).setVisible(true);
+    }
+}

@@ -85,6 +85,13 @@ public final class ProxyServer implements AutoCloseable {
 
     public int port() { return ((InetSocketAddress) channel.localAddress()).getPort(); }
 
+    /** Send a request to the given host/port, bypassing intercept. Used by Repeater, Intruder, etc. */
+    public java.util.concurrent.CompletableFuture<UpstreamClient.Result> sendDirect(
+            io.netty.channel.EventLoop loop, String host, int port, boolean useTls,
+            dev.sluice.core.msg.HttpRequest req) {
+        return upstream.send(loop, host, port, useTls, req, routing);
+    }
+
     boolean logOutOfScope() { return config.logOutOfScope(); }
 
     SslContext serverContextFor(String host) {
