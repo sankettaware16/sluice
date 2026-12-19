@@ -1,5 +1,12 @@
 package dev.sluice.app.mcp;
 
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonPrimitive;
 import dev.sluice.app.MainWindow;
 import dev.sluice.app.tools.ProxyPanel;
 import dev.sluice.core.msg.HttpRequest;
@@ -9,7 +16,6 @@ import java.io.InputStreamReader;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 
 /**
@@ -17,6 +23,7 @@ import java.util.function.Function;
  * Protocol: JSON-RPC 2.0 over newline-delimited JSON on stdin/stdout.
  */
 public final class McpServer {
+    private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
     private final Map<String, ToolDef> tools = new LinkedHashMap<>();
     private volatile boolean running;
     private Thread thread;
@@ -135,37 +142,44 @@ public final class McpServer {
 
     public String handleRequest(String json) {
         try {
-            if (json.contains("\"method\"") && json.contains("\"initialize\"")) {
-                return jsonRpcResult(extractId(json), Map.of(
-                    "protocolVersion", "2024-11-05",
-                    "serverInfo", Map.of("name", "sluice", "version", "0.1.1"),
-                    "capabilities", Map.of("tools", Map.of())));
-            }
-            if (json.contains("\"method\"") && json.contains("\"tools/list\"")) {
-                var toolList = tools.entrySet().stream()
-                    .map(e -> Map.of("name", e.getKey(),
-                            "description", e.getValue().description(),
-                            "inputSchema", e.getValue().inputSchema()))
-                    .toList();
-                return jsonRpcResult(extractId(json), Map.of("tools", toolList));
-            }
-            if (json.contains("\"method\"") && json.contains("\"tools/call\"")) {
-                String toolName = extractString(json, "name");
-                var def = tools.get(toolName);
-                if (def == null) {
-                    return jsonRpcError(extractId(json), -32601, "Unknown tool: " + toolName);
+            JsonObject req = JsonParser.parseString(json).getAsJsonObject();
+            String method = req.has("method") ? req.get("method").getAsString() : "";
+            JsonElement idElem = req.get("id");
+
+            switch (method) {
+                case "initialize" -> {
+                    return jsonRpcResult(idElem, Map.of(
+                        "protocolVersion", "2024-11-05",
+                        "serverInfo", Map.of("name", "sluice", "version", "0.1.1"),
+                        "capabilities", Map.of("tools", Map.of())));
                 }
-                Map<String, Object> args = extractArguments(json);
-                Object result = def.handler().apply(args);
-                return jsonRpcResult(extractId(json), Map.of(
-                    "content", List.of(Map.of("type", "text", "text", toJson(result)))));
+                case "tools/list" -> {
+                    var toolList = tools.entrySet().stream()
+                        .map(e -> Map.of("name", e.getKey(),
+                                "description", e.getValue().description(),
+                                "inputSchema", e.getValue().inputSchema()))
+                        .toList();
+                    return jsonRpcResult(idElem, Map.of("tools", toolList));
+                }
+                case "tools/call" -> {
+                    JsonObject params = req.has("params") ? req.getAsJsonObject("params") : new JsonObject();
+                    String toolName = params.has("name") ? params.get("name").getAsString() : "";
+                    var def = tools.get(toolName);
+                    if (def == null) {
+                        return jsonRpcError(idElem, -32601, "Unknown tool: " + toolName);
+                    }
+                    Map<String, Object> args = extractArguments(params);
+                    Object result = def.handler().apply(args);
+                    return jsonRpcResult(idElem, Map.of(
+                        "content", List.of(Map.of("type", "text", "text", GSON.toJson(result)))));
+                }
+                default -> {
+                    if (method.startsWith("notifications/")) return "";
+                    return jsonRpcError(idElem, -32601, "Method not found");
+                }
             }
-            if (json.contains("\"method\"") && json.contains("\"notifications/")) {
-                return "";
-            }
-            return jsonRpcError(extractId(json), -32601, "Method not found");
         } catch (Exception e) {
-            return jsonRpcError("null", -32603, e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName());
+            return jsonRpcError(null, -32603, e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName());
         }
     }
 
@@ -322,7 +336,42 @@ public final class McpServer {
                        "pending_responses", main.interceptQueue().pendingResponses().size());
     }
 
-    // ===== Helpers =====
+    // ===== JSON-RPC helpers =====
+
+    public static Map<String, Object> extractArguments(JsonObject params) {
+        Map<String, Object> args = new LinkedHashMap<>();
+        if (!params.has("arguments")) return args;
+        JsonObject argsObj = params.getAsJsonObject("arguments");
+        for (var entry : argsObj.entrySet()) {
+            args.put(entry.getKey(), toJavaObject(entry.getValue()));
+        }
+        return args;
+    }
+
+    private static Object toJavaObject(JsonElement elem) {
+        if (elem == null || elem.isJsonNull()) return null;
+        if (elem.isJsonPrimitive()) {
+            JsonPrimitive p = elem.getAsJsonPrimitive();
+            if (p.isBoolean()) return p.getAsBoolean();
+            if (p.isNumber()) {
+                double d = p.getAsDouble();
+                if (d == Math.floor(d) && !Double.isInfinite(d)) return (int) d;
+                return d;
+            }
+            return p.getAsString();
+        }
+        if (elem.isJsonArray()) {
+            List<Object> list = new ArrayList<>();
+            for (JsonElement e : elem.getAsJsonArray()) list.add(toJavaObject(e));
+            return list;
+        }
+        if (elem.isJsonObject()) {
+            Map<String, Object> map = new LinkedHashMap<>();
+            for (var e : elem.getAsJsonObject().entrySet()) map.put(e.getKey(), toJavaObject(e.getValue()));
+            return map;
+        }
+        return elem.toString();
+    }
 
     private static List<Map<String, String>> headersToList(dev.sluice.core.msg.HttpHeaders headers) {
         return headers.entries().stream()
@@ -336,152 +385,22 @@ public final class McpServer {
         return sb.toString();
     }
 
-    static String extractId(String json) {
-        int idx = json.indexOf("\"id\"");
-        if (idx < 0) return "null";
-        int colon = json.indexOf(':', idx + 4);
-        if (colon < 0) return "null";
-        int start = colon + 1;
-        while (start < json.length() && json.charAt(start) == ' ') start++;
-        if (start < json.length() && json.charAt(start) == '"') {
-            int end = json.indexOf('"', start + 1);
-            return "\"" + json.substring(start + 1, end) + "\"";
-        }
-        int end = start;
-        while (end < json.length() && (Character.isDigit(json.charAt(end)) || json.charAt(end) == '-')) end++;
-        return json.substring(start, end);
+    static String jsonRpcResult(JsonElement id, Object result) {
+        JsonObject resp = new JsonObject();
+        resp.addProperty("jsonrpc", "2.0");
+        resp.add("id", id != null ? id : null);
+        resp.add("result", GSON.toJsonTree(result));
+        return GSON.toJson(resp);
     }
 
-    static String extractString(String json, String key) {
-        String search = "\"" + key + "\"";
-        int idx = json.indexOf(search);
-        if (idx < 0) return "";
-        int colon = json.indexOf(':', idx + search.length());
-        if (colon < 0) return "";
-        int qStart = json.indexOf('"', colon + 1);
-        if (qStart < 0) return "";
-        int qEnd = json.indexOf('"', qStart + 1);
-        return json.substring(qStart + 1, qEnd);
-    }
-
-    public static Map<String, Object> extractArguments(String json) {
-        Map<String, Object> args = new LinkedHashMap<>();
-        int paramsIdx = json.indexOf("\"arguments\"");
-        if (paramsIdx < 0) paramsIdx = json.indexOf("\"params\"");
-        if (paramsIdx < 0) return args;
-
-        int braceStart = json.indexOf('{', paramsIdx);
-        if (braceStart < 0) return args;
-
-        // Find the matching closing brace for the inner args object
-        // Skip the outer params object — find "name" first, then args after it
-        int nameIdx = json.indexOf("\"name\"", paramsIdx);
-        if (nameIdx >= 0) {
-            int afterName = json.indexOf(',', nameIdx);
-            if (afterName < 0) afterName = nameIdx;
-            int argsIdx = json.indexOf("\"arguments\"", afterName);
-            if (argsIdx >= 0) {
-                braceStart = json.indexOf('{', argsIdx);
-            }
-        }
-        if (braceStart < 0) return args;
-
-        int depth = 0;
-        int braceEnd = -1;
-        for (int i = braceStart; i < json.length(); i++) {
-            if (json.charAt(i) == '{') depth++;
-            else if (json.charAt(i) == '}') {
-                depth--;
-                if (depth == 0) { braceEnd = i; break; }
-            }
-        }
-        if (braceEnd < 0) return args;
-
-        String inner = json.substring(braceStart + 1, braceEnd).trim();
-        if (inner.isEmpty()) return args;
-
-        // Simple key-value extraction for flat objects
-        int pos = 0;
-        while (pos < inner.length()) {
-            int keyStart = inner.indexOf('"', pos);
-            if (keyStart < 0) break;
-            int keyEnd = inner.indexOf('"', keyStart + 1);
-            if (keyEnd < 0) break;
-            String key = inner.substring(keyStart + 1, keyEnd);
-
-            int colonPos = inner.indexOf(':', keyEnd + 1);
-            if (colonPos < 0) break;
-
-            int valStart = colonPos + 1;
-            while (valStart < inner.length() && inner.charAt(valStart) == ' ') valStart++;
-
-            if (valStart >= inner.length()) break;
-
-            if (inner.charAt(valStart) == '"') {
-                int valEnd = inner.indexOf('"', valStart + 1);
-                if (valEnd < 0) break;
-                args.put(key, inner.substring(valStart + 1, valEnd));
-                pos = valEnd + 1;
-            } else {
-                int valEnd = valStart;
-                while (valEnd < inner.length() && inner.charAt(valEnd) != ',' && inner.charAt(valEnd) != '}') valEnd++;
-                String val = inner.substring(valStart, valEnd).trim();
-                if (val.equals("true")) args.put(key, true);
-                else if (val.equals("false")) args.put(key, false);
-                else if (val.equals("null")) args.put(key, null);
-                else {
-                    try { args.put(key, Integer.parseInt(val)); }
-                    catch (NumberFormatException e) {
-                        try { args.put(key, Double.parseDouble(val)); }
-                        catch (NumberFormatException e2) { args.put(key, val); }
-                    }
-                }
-                pos = valEnd;
-            }
-            int nextComma = inner.indexOf(',', pos);
-            pos = nextComma >= 0 ? nextComma + 1 : inner.length();
-        }
-        return args;
-    }
-
-    static String jsonRpcResult(String id, Object result) {
-        return "{\"jsonrpc\":\"2.0\",\"id\":" + id + ",\"result\":" + toJson(result) + "}";
-    }
-
-    static String jsonRpcError(String id, int code, String message) {
-        return "{\"jsonrpc\":\"2.0\",\"id\":" + id + ",\"error\":{\"code\":" + code
-                + ",\"message\":\"" + escape(message) + "\"}}";
-    }
-
-    @SuppressWarnings("unchecked")
-    static String toJson(Object obj) {
-        if (obj == null) return "null";
-        if (obj instanceof String s) return "\"" + escape(s) + "\"";
-        if (obj instanceof Number n) return n.toString();
-        if (obj instanceof Boolean b) return b.toString();
-        if (obj instanceof Map<?, ?> m) {
-            StringBuilder sb = new StringBuilder("{");
-            boolean first = true;
-            for (var e : ((Map<String, Object>) m).entrySet()) {
-                if (!first) sb.append(",");
-                sb.append("\"").append(escape(e.getKey())).append("\":").append(toJson(e.getValue()));
-                first = false;
-            }
-            return sb.append("}").toString();
-        }
-        if (obj instanceof List<?> l) {
-            StringBuilder sb = new StringBuilder("[");
-            for (int i = 0; i < l.size(); i++) {
-                if (i > 0) sb.append(",");
-                sb.append(toJson(l.get(i)));
-            }
-            return sb.append("]").toString();
-        }
-        return "\"" + escape(obj.toString()) + "\"";
-    }
-
-    private static String escape(String s) {
-        if (s == null) return "";
-        return s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t");
+    static String jsonRpcError(JsonElement id, int code, String message) {
+        JsonObject error = new JsonObject();
+        error.addProperty("code", code);
+        error.addProperty("message", message);
+        JsonObject resp = new JsonObject();
+        resp.addProperty("jsonrpc", "2.0");
+        resp.add("id", id != null ? id : null);
+        resp.add("error", error);
+        return GSON.toJson(resp);
     }
 }

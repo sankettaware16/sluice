@@ -7,6 +7,7 @@
     <dependency><groupId>dev.sluice</groupId><artifactId>sluice-core</artifactId><version>${project.version}</version></dependency>
     <dependency><groupId>dev.sluice</groupId><artifactId>sluice-api</artifactId><version>${project.version}</version></dependency>
     <dependency><groupId>dev.sluice</groupId><artifactId>sluice-proxy</artifactId><version>${project.version}</version></dependency>
+    <dependency><groupId>com.google.code.gson</groupId><artifactId>gson</artifactId><version>2.11.0</version></dependency>
     <dependency><groupId>com.formdev</groupId><artifactId>flatlaf</artifactId><version>3.5.4</version></dependency>
     <dependency><groupId>com.formdev</groupId><artifactId>flatlaf-intellij-themes</artifactId><version>3.5.4</version></dependency>
     <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId></dependency>
