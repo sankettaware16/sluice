@@ -12,25 +12,35 @@ import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.io.FileWriter;
+import java.io.PrintWriter;
+import java.net.URLDecoder;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
+import javax.swing.JFileChooser;
 import javax.swing.JLabel;
 import javax.swing.JMenu;
 import javax.swing.JMenuItem;
+import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
 import javax.swing.JScrollPane;
+import javax.swing.JSpinner;
 import javax.swing.JSplitPane;
 import javax.swing.JTabbedPane;
 import javax.swing.JTable;
 import javax.swing.JTextArea;
 import javax.swing.JToolBar;
+import javax.swing.SpinnerNumberModel;
 import javax.swing.SwingUtilities;
 import javax.swing.table.DefaultTableModel;
 
@@ -110,6 +120,12 @@ public final class IntruderPanel extends JPanel {
         private final JComboBox<AttackType> attackType = new JComboBox<>(AttackType.values());
         private final DefaultTableModel resultsModel;
         private final JTable resultsTable;
+        private final DefaultTableModel ruleModel = new DefaultTableModel(
+                new String[]{"Enabled", "Rule", "Value"}, 0) {
+            @Override public boolean isCellEditable(int r, int c) { return true; }
+            @Override public Class<?> getColumnClass(int c) { return c == 0 ? Boolean.class : String.class; }
+        };
+        private final JSpinner threadSpinner = new JSpinner(new SpinnerNumberModel(10, 1, 50, 1));
         private final AtomicBoolean running = new AtomicBoolean();
         private final JLabel statusLabel = new JLabel("Ready");
         private String targetHost;
@@ -139,7 +155,14 @@ public final class IntruderPanel extends JPanel {
             toolbar.add(start);
             toolbar.add(stop);
             toolbar.addSeparator();
-            JLabel noLimit = new JLabel("  ⚡ No rate limiting  ");
+            toolbar.add(new JLabel(" Threads: "));
+            toolbar.add(threadSpinner);
+            toolbar.addSeparator();
+            JButton exportBtn = new JButton("Export");
+            exportBtn.addActionListener(e -> exportResults());
+            toolbar.add(exportBtn);
+            toolbar.addSeparator();
+            JLabel noLimit = new JLabel("  No rate limiting  ");
             noLimit.setFont(noLimit.getFont().deriveFont(Font.BOLD, 11f));
             noLimit.setForeground(new Color(0x66, 0xBB, 0x6A));
             toolbar.add(noLimit);
@@ -189,7 +212,7 @@ public final class IntruderPanel extends JPanel {
             configSplit.setDividerLocation(500);
 
             // Results
-            String[] cols = {"#", "Payload", "Status", "Length", "Error"};
+            String[] cols = {"#", "Payload", "Status", "Length", "Time (ms)", "Words", "Error"};
             resultsModel = new DefaultTableModel(cols, 0) {
                 @Override public boolean isCellEditable(int r, int c) { return false; }
             };
@@ -210,32 +233,45 @@ public final class IntruderPanel extends JPanel {
             List<String> set1 = parsePayloads(payloads1.getText());
             List<String> set2 = parsePayloads(payloads2.getText());
             List<int[]> positions = findPositions(template);
+            int threads = (int) threadSpinner.getValue();
 
             new Thread(() -> {
-                var loop = new io.netty.channel.nio.NioEventLoopGroup(2);
+                var loop = new io.netty.channel.nio.NioEventLoopGroup(threads);
                 try {
                     List<String[]> combos = generateCombinations(type, positions, set1, set2, template);
                     int n = 0;
                     for (String[] combo : combos) {
                         if (!running.get()) break;
+                        String[] processed = new String[combo.length];
+                        boolean skip = false;
+                        for (int pi = 0; pi < combo.length; pi++) {
+                            String val = applyProcessingRules(combo[pi]);
+                            if (val == null) { skip = true; break; }
+                            processed[pi] = val;
+                        }
+                        if (skip) continue;
                         n++;
-                        String filled = fillTemplate(template, positions, combo);
+                        String filled = fillTemplate(template, positions, processed);
                         HttpRequest req = parseFilledRequest(filled);
                         int num = n;
-                        String payloadStr = String.join(", ", combo);
+                        String payloadStr = String.join(", ", processed);
                         try {
+                            long t0 = System.nanoTime();
                             var result = main.proxy().sendDirect(loop.next(), targetHost, targetPort,
                                     targetTls, req).get();
+                            long elapsedMs = (System.nanoTime() - t0) / 1_000_000;
                             int status = result.response().status();
                             int len = result.response().bodyUnsafe().length;
+                            int words = countWords(result.response().bodyUnsafe());
                             SwingUtilities.invokeLater(() ->
-                                    resultsModel.addRow(new Object[]{num, payloadStr, status, len, ""}));
+                                    resultsModel.addRow(new Object[]{num, payloadStr, status, len, elapsedMs, words, ""}));
                         } catch (Exception ex) {
                             SwingUtilities.invokeLater(() ->
-                                    resultsModel.addRow(new Object[]{num, payloadStr, "-", 0, ex.getMessage()}));
+                                    resultsModel.addRow(new Object[]{num, payloadStr, "-", 0, "-", 0, ex.getMessage()}));
                         }
                         int fn = n;
-                        SwingUtilities.invokeLater(() -> statusLabel.setText("Completed: " + fn + "/" + combos.size()));
+                        int total = combos.size();
+                        SwingUtilities.invokeLater(() -> statusLabel.setText("Completed: " + fn + "/" + total));
                     }
                 } finally {
                     running.set(false);
@@ -243,6 +279,99 @@ public final class IntruderPanel extends JPanel {
                     SwingUtilities.invokeLater(() -> statusLabel.setText("Finished"));
                 }
             }).start();
+        }
+
+        private static int countWords(byte[] body) {
+            String text = new String(body, StandardCharsets.UTF_8);
+            int count = 0;
+            for (String w : text.split("\\s+")) {
+                if (!w.isEmpty()) count++;
+            }
+            return count;
+        }
+
+        String applyProcessingRules(String payload) {
+            for (int i = 0; i < ruleModel.getRowCount(); i++) {
+                Object enabledObj = ruleModel.getValueAt(i, 0);
+                if (enabledObj instanceof Boolean b && !b) continue;
+                String rule = (String) ruleModel.getValueAt(i, 1);
+                String value = (String) ruleModel.getValueAt(i, 2);
+                if (value == null) value = "";
+                try {
+                    payload = switch (rule) {
+                        case "Add prefix" -> value + payload;
+                        case "Add suffix" -> payload + value;
+                        case "Match/Replace" -> {
+                            String[] parts = value.split("\\|\\|\\|", 2);
+                            yield parts.length == 2 ? payload.replace(parts[0], parts[1]) : payload;
+                        }
+                        case "URL-encode" -> URLEncoder.encode(payload, StandardCharsets.UTF_8);
+                        case "URL-decode" -> URLDecoder.decode(payload, StandardCharsets.UTF_8);
+                        case "Base64-encode" -> Base64.getEncoder().encodeToString(payload.getBytes(StandardCharsets.UTF_8));
+                        case "Base64-decode" -> new String(Base64.getDecoder().decode(payload), StandardCharsets.UTF_8);
+                        case "HTML-encode" -> payload.replace("&", "&amp;").replace("<", "&lt;")
+                                .replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#x27;");
+                        case "MD5 hash" -> hexDigest("MD5", payload);
+                        case "SHA-256 hash" -> hexDigest("SHA-256", payload);
+                        case "To lowercase" -> payload.toLowerCase();
+                        case "To uppercase" -> payload.toUpperCase();
+                        case "Reverse" -> new StringBuilder(payload).reverse().toString();
+                        case "Skip if matches regex" -> {
+                            if (!value.isEmpty() && payload.matches(value)) yield null;
+                            yield payload;
+                        }
+                        default -> payload;
+                    };
+                } catch (Exception ignored) {}
+                if (payload == null) return null;
+            }
+            return payload;
+        }
+
+        private static String hexDigest(String algorithm, String input) {
+            try {
+                byte[] digest = MessageDigest.getInstance(algorithm).digest(input.getBytes(StandardCharsets.UTF_8));
+                StringBuilder sb = new StringBuilder();
+                for (byte b : digest) sb.append(String.format("%02x", b));
+                return sb.toString();
+            } catch (Exception e) { return input; }
+        }
+
+        private void exportResults() {
+            if (resultsModel.getRowCount() == 0) {
+                JOptionPane.showMessageDialog(this, "No results to export.", "Export", JOptionPane.INFORMATION_MESSAGE);
+                return;
+            }
+            JFileChooser fc = new JFileChooser();
+            fc.setDialogTitle("Export Intruder Results");
+            if (fc.showSaveDialog(this) == JFileChooser.APPROVE_OPTION) {
+                try (PrintWriter pw = new PrintWriter(new FileWriter(fc.getSelectedFile()))) {
+                    int colCount = resultsModel.getColumnCount();
+                    for (int c = 0; c < colCount; c++) {
+                        if (c > 0) pw.print(",");
+                        pw.print(escapeCsv(resultsModel.getColumnName(c)));
+                    }
+                    pw.println();
+                    for (int r = 0; r < resultsModel.getRowCount(); r++) {
+                        for (int c = 0; c < colCount; c++) {
+                            if (c > 0) pw.print(",");
+                            Object val = resultsModel.getValueAt(r, c);
+                            pw.print(escapeCsv(val != null ? val.toString() : ""));
+                        }
+                        pw.println();
+                    }
+                    JOptionPane.showMessageDialog(this, "Exported " + resultsModel.getRowCount() + " results.", "Export", JOptionPane.INFORMATION_MESSAGE);
+                } catch (Exception ex) {
+                    JOptionPane.showMessageDialog(this, "Export failed: " + ex.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
+                }
+            }
+        }
+
+        private static String escapeCsv(String val) {
+            if (val.contains(",") || val.contains("\"") || val.contains("\n")) {
+                return "\"" + val.replace("\"", "\"\"") + "\"";
+            }
+            return val;
         }
 
         private static String formatWithMarkers(HttpRequest r) {
@@ -387,11 +516,6 @@ public final class IntruderPanel extends JPanel {
             JLabel title = new JLabel("Payload Processing Rules");
             title.setFont(title.getFont().deriveFont(Font.BOLD, 13f));
 
-            String[] ruleCols = {"Enabled", "Rule", "Value"};
-            DefaultTableModel ruleModel = new DefaultTableModel(ruleCols, 0) {
-                @Override public boolean isCellEditable(int r, int c) { return true; }
-                @Override public Class<?> getColumnClass(int c) { return c == 0 ? Boolean.class : String.class; }
-            };
             JTable ruleTable = new JTable(ruleModel);
             ruleTable.getColumnModel().getColumn(0).setMaxWidth(60);
             ruleTable.setRowHeight(22);
