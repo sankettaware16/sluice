@@ -498,6 +498,7 @@ public final class MainWindow extends JFrame {
     public CookieJar cookieJar() { return cookieJar; }
     public DashboardPanel dashboard() { return dashboard; }
     public ProxyPanel proxyPanel() { return proxyPanel; }
+    public SessionHandlingPanel sessionPanel() { return sessionHandlingPanel; }
     public LoggerPanel logger() { return logger; }
 
     public void sendToRepeater(dev.sluice.core.msg.HttpRequest req) {
