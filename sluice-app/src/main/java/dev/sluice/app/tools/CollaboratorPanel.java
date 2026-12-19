@@ -1,6 +1,7 @@
 package dev.sluice.app.tools;
 
 import dev.sluice.app.MainWindow;
+import dev.sluice.app.collab.CollaboratorServer;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Dimension;
@@ -8,9 +9,12 @@ import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.Toolkit;
 import java.awt.datatransfer.StringSelection;
+import java.io.IOException;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
-import java.util.UUID;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
@@ -22,7 +26,9 @@ import javax.swing.JSplitPane;
 import javax.swing.JTabbedPane;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
+import javax.swing.JToggleButton;
 import javax.swing.SwingUtilities;
+import javax.swing.Timer;
 import javax.swing.table.DefaultTableModel;
 import javax.swing.JTable;
 
@@ -38,6 +44,11 @@ public final class CollaboratorPanel extends JPanel {
     private final JTextArea responseDetail = new JTextArea();
     private final JLabel statusLabel = new JLabel("Idle — no polling active");
     private int interactionCounter = 0;
+
+    private CollaboratorServer collaborator;
+    private String currentIdPrefix;
+    private final Set<String> seenInteractionKeys = new HashSet<>();
+    private Timer autoPollTimer;
 
     public CollaboratorPanel(MainWindow main) {
         this.main = main;
@@ -86,10 +97,21 @@ public final class CollaboratorPanel extends JPanel {
         pollBtn.setFont(pollBtn.getFont().deriveFont(12f));
         pollBtn.addActionListener(e -> pollInteractions());
 
+        JToggleButton autoPollBtn = new JToggleButton("Auto-poll (10s)");
+        autoPollBtn.setFont(autoPollBtn.getFont().deriveFont(12f));
+        autoPollBtn.addActionListener(e -> {
+            if (autoPollBtn.isSelected()) {
+                startAutoPoll();
+            } else {
+                stopAutoPoll();
+            }
+        });
+
         statusLabel.setFont(statusLabel.getFont().deriveFont(Font.ITALIC, 11f));
         statusLabel.setForeground(new Color(0xAA, 0xAA, 0xAA));
 
         pollRow.add(pollBtn);
+        pollRow.add(autoPollBtn);
         pollRow.add(Box.createHorizontalStrut(12));
         pollRow.add(statusLabel);
 
@@ -157,17 +179,63 @@ public final class CollaboratorPanel extends JPanel {
         add(split, BorderLayout.CENTER);
     }
 
+    private void ensureCollaborator() {
+        if (collaborator != null) return;
+        try {
+            collaborator = new CollaboratorServer("collab.sluice.local", 18099, 15353);
+            collaborator.start();
+        } catch (IOException ex) {
+            statusLabel.setText("Failed to start Collaborator: " + ex.getMessage());
+        }
+    }
+
     private void generatePayload() {
-        String id = UUID.randomUUID().toString().substring(0, 12).replace("-", "");
-        String payload = id + ".collab.sluice.local";
+        ensureCollaborator();
+        if (collaborator == null) return;
+        String payload = collaborator.generatePayload();
         payloadField.setText(payload);
+        int dot = payload.indexOf('.');
+        currentIdPrefix = dot > 0 ? payload.substring(0, dot) : payload;
+        seenInteractionKeys.clear();
         statusLabel.setText("Payload generated — waiting for interactions");
     }
 
     private void pollInteractions() {
+        if (collaborator == null || currentIdPrefix == null) {
+            statusLabel.setText("Generate a payload first");
+            return;
+        }
         statusLabel.setText("Polling at " + LocalTime.now().format(TIME_FMT) + "...");
+        List<CollaboratorServer.Interaction> hits = collaborator.pollInteractions(currentIdPrefix);
+        int newCount = 0;
+        for (var hit : hits) {
+            String key = hit.id() + "|" + hit.type() + "|" + hit.timestamp();
+            if (seenInteractionKeys.add(key)) {
+                addInteraction(hit.type().name(), hit.clientIp(), hit.detail());
+                newCount++;
+            }
+        }
+        int fc = newCount;
         SwingUtilities.invokeLater(() ->
-                statusLabel.setText("Poll complete — 0 new interactions at " + LocalTime.now().format(TIME_FMT)));
+                statusLabel.setText("Poll complete — " + fc + " new interaction(s) at "
+                        + LocalTime.now().format(TIME_FMT)
+                        + " (" + interactionCounter + " total)"));
+    }
+
+    private void startAutoPoll() {
+        if (autoPollTimer != null) autoPollTimer.stop();
+        autoPollTimer = new Timer(10_000, e -> pollInteractions());
+        autoPollTimer.setInitialDelay(0);
+        autoPollTimer.start();
+        statusLabel.setText("Auto-polling every 10s");
+    }
+
+    private void stopAutoPoll() {
+        if (autoPollTimer != null) {
+            autoPollTimer.stop();
+            autoPollTimer = null;
+        }
+        statusLabel.setText("Auto-poll stopped");
     }
 
     public void addInteraction(String type, String clientIp, String details) {
@@ -179,4 +247,6 @@ public final class CollaboratorPanel extends JPanel {
             statusLabel.setText(interactionCounter + " interaction(s) received");
         });
     }
+
+    public CollaboratorServer collaborator() { return collaborator; }
 }
