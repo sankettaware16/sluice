@@ -111,6 +111,10 @@ Sluice provides 17 integrated tool panels accessible from a left sidebar, matchi
 
 - **Sessions** -- Session handling rules with macro recording, cookie jar management, and automatic session validation. Define rules to maintain authenticated state during testing.
 
+### AI Integration
+
+- **MCP Server** -- Built-in Model Context Protocol server exposes Sluice tools to AI assistants (Claude Code, etc.) over stdio JSON-RPC. Tools include: `get_proxy_history`, `get_request_detail`, `send_to_repeater`, `send_to_intruder`, `get_site_map`, `get_scan_issues`, `start_active_scan`, `get_cookies`, `decode`, `get_intercept_status`. Enable with `SLUICE_MCP=1` environment variable or `-Dsluice.mcp` JVM flag.
+
 ---
 
 ## Tested & Benchmarked

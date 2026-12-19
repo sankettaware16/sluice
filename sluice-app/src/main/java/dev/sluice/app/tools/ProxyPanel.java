@@ -69,7 +69,7 @@ public final class ProxyPanel extends JPanel implements TrafficSink {
 
     private final java.util.Map<Integer, Color> rowHighlights = new java.util.concurrent.ConcurrentHashMap<>();
 
-    record HistoryEntry(HttpRequest req, HttpResponse resp, MessageMetadata meta) {}
+    public record HistoryEntry(HttpRequest req, HttpResponse resp, MessageMetadata meta) {}
 
     public ProxyPanel(MainWindow main) {
         this.main = main;

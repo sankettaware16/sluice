@@ -84,6 +84,7 @@ public final class MainWindow extends JFrame {
     private SearchPanel searchPanel;
     private TargetAnalyzerPanel targetAnalyzerPanel;
     private SessionHandlingPanel sessionHandlingPanel;
+    private dev.sluice.app.mcp.McpServer mcpServer;
 
     // Status bar
     private final JLabel eventLogLabel = new JLabel("Event log (0)");
@@ -107,6 +108,7 @@ public final class MainWindow extends JFrame {
         buildSidebar();
         buildStatusBar();
         startProxy();
+        startMcpServer();
         startMemoryTimer();
         registerKeyboardShortcuts();
     }
@@ -456,6 +458,16 @@ public final class MainWindow extends JFrame {
         }
     }
 
+    private void startMcpServer() {
+        mcpServer = new dev.sluice.app.mcp.McpServer(this);
+        if (System.getenv("SLUICE_MCP") != null || System.getProperty("sluice.mcp") != null) {
+            mcpServer.start();
+            if (dashboard != null) dashboard.log("MCP server started on stdio");
+        }
+    }
+
+    public dev.sluice.app.mcp.McpServer mcpServer() { return mcpServer; }
+
     // --- Sidebar navigation ---
 
     void selectNav(NavItem item) {
@@ -505,6 +517,7 @@ public final class MainWindow extends JFrame {
 
     private void shutdown() {
         try {
+            if (mcpServer != null) mcpServer.stop();
             if (proxy != null) proxy.close();
             if (store != null) store.close();
         } catch (Exception ignored) { }

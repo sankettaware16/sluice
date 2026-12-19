@@ -181,7 +181,7 @@ public final class ScannerPanel extends JPanel {
         if (!issues.isEmpty()) addIssues(issues);
     }
 
-    private void startActiveScan() {
+    public void startActiveScan() {
         if (scanning.get()) return;
         var historyEntries = main.proxyPanel().entries();
         if (historyEntries.isEmpty()) {
