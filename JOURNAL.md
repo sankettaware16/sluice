@@ -27,3 +27,5 @@
 - §8D slice 1: sluice-core proxy interfaces + PatternScope/MatchReplace/InterceptQueue (5 tests); sluice-proxy CA (2 tests) + ProxyServer/FrontendHandler/UpstreamClient (6 integration tests: plain, HTTPS MITM with Sluice CA, untrusted CA fails, intercept edit/drop, match/replace, 502). 31 tests green total.
 - §8D exit criteria NOT yet met: no real-browser run, no HTTP/2, no WebSocket. Do not advance past 8D until done (OPEN.md lists items).
 - Next: browser verification (Firefox/Chromium via Xvfb), then HTTP/2, WebSocket, pass-through, SOCKS/upstream, client certs, host mapping.
+- §8D browser verification (2026-12-19): Chrome 151 headless (isolated NSS db with Sluice CA) loaded https://example.com through ProxyMain with chain validation and HTTP logging; Firefox 161 (isolated profile, CA via certutil) rendered https://example.org through it. certutil installed locally under ~/opt/nss. DoD item "HTTPS MITM works in Firefox and Chromium" met for HTTP/1.1; HTTP/2 to browsers is currently downgraded because ALPN offers http/1.1 only.
+- Still open in 8D: HTTP/2, WebSocket, pass-through, SOCKS, upstream proxy, client certs, host mapping.
