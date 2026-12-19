@@ -14,7 +14,7 @@ class McpServerTest {
         JsonObject result = obj.getAsJsonObject("result");
         assertEquals("2024-11-05", result.get("protocolVersion").getAsString());
         assertEquals("sluice", result.getAsJsonObject("serverInfo").get("name").getAsString());
-        assertEquals("0.1.1", result.getAsJsonObject("serverInfo").get("version").getAsString());
+        assertEquals("0.2.0", result.getAsJsonObject("serverInfo").get("version").getAsString());
     }
 
     @Test void toolsListReturnsRegisteredTools() {

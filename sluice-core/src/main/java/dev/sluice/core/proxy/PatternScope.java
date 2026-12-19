@@ -23,6 +23,9 @@ public final class PatternScope implements ScopeMatcher {
         this.exclude = List.copyOf(exclude);
     }
 
+    public List<Rule> include() { return include; }
+    public List<Rule> exclude() { return exclude; }
+
     @Override public boolean inScope(String scheme, String host, int port, String path) {
         for (Rule r : exclude) if (r.matches(scheme, host, port, path)) return false;
         for (Rule r : include) if (r.matches(scheme, host, port, path)) return true;
