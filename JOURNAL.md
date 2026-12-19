@@ -23,3 +23,4 @@
 - Next: §8C persistence (SQLite, schema v1->v2 migration test), then §8D engine spec.
 - §8C done: ProjectStore (SQLite WAL, user_version migrations v1->v2, lossless message codec, snapshot via VACUUM INTO, config export/import JSON). 18 tests green incl. reopen intact, v1->v2 migration, newer-schema refusal, atomic import.
 - Next: §8D engine spec (spec/engine/*.md) then build, module sluice-proxy.
+- 8D spec written (spec/engine/proxy-engine.md); reconciliation rows pending.
