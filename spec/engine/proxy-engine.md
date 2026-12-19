@@ -104,3 +104,18 @@ HTTP/2 GOAWAY; WebSocket close handshake; non-HTTP over CONNECT (relay blind).
 Headless: local origin server (HTTP and HTTPS), client through Sluice with CA trusted: request
 logged, response intact, bytes equal to direct fetch. Intercept hold/forward/drop test.
 Scope and match/replace tests. Browser run in Firefox/Chromium for the demo.
+
+## Implementation status (slice 1)
+Built and tested (sluice-proxy, dev.sluice.proxy): CA (generate, per-host leaf, PKCS#12 save/load 0600,
+PEM/DER export), listener on configurable bind/port, plain forward-proxy (absolute-form), invisible
+origin-form via Host header, CONNECT with TLS interception (leaf per host), upstream HTTP/HTTPS with
+optional certificate/host-name verification, intercept hold/edit/forward/drop via InterceptQueue,
+match/replace (headers and bodies, both directions), scope matcher interface + PatternScope, traffic
+sink with TLS metadata, 502 on upstream failure.
+Deviations from spec (all in OPEN.md): messages are buffered and re-framed (chunked bodies arrive as
+Content-Length; transfer coding is not preserved on the wire); one upstream connection per exchange;
+CONNECT assumes TLS inside the tunnel; max body 32 MiB; verification so far is by automated tests with
+a Java client, not yet a real browser.
+Not built: HTTP/2 (+readable normalisation), WebSocket, TLS pass-through, invisible TLS via SNI, SOCKS
+(in/out), upstream proxy rules, per-host client certs, host mapping/DNS overrides, listener management
+and CA import/regenerate UI, streaming responses, keep-alive pooling, decompression views.
