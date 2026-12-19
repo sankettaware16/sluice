@@ -62,6 +62,7 @@ public final class ProxyPanel extends JPanel implements TrafficSink {
     private final HttpMessageEditor responseView = new HttpMessageEditor(false);
     private final java.util.List<HistoryEntry> entries = new java.util.concurrent.CopyOnWriteArrayList<>();
     private final TableRowSorter<DefaultTableModel> rowSorter;
+    private volatile int maxHistorySize = 10_000;
 
     // --- WebSocket history tab ---
     private final DefaultTableModel wsModel;
@@ -532,6 +533,30 @@ public final class ProxyPanel extends JPanel implements TrafficSink {
         unpackGzipResp.setAlignmentX(0);
         requestHandling.add(unpackGzipResp);
 
+        // Performance section
+        requestHandling.add(Box.createVerticalStrut(16));
+        JLabel perfHeader = new JLabel("Performance");
+        perfHeader.setFont(perfHeader.getFont().deriveFont(Font.BOLD, 14f));
+        perfHeader.setAlignmentX(0);
+        requestHandling.add(perfHeader);
+        requestHandling.add(Box.createVerticalStrut(8));
+
+        JPanel maxHistRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        maxHistRow.setOpaque(false);
+        maxHistRow.setAlignmentX(0);
+        maxHistRow.add(new JLabel("Max history entries:"));
+        javax.swing.JSpinner maxHistSpinner = new javax.swing.JSpinner(
+            new javax.swing.SpinnerNumberModel(maxHistorySize, 100, 100_000, 1000));
+        maxHistSpinner.setPreferredSize(new Dimension(100, 24));
+        maxHistSpinner.addChangeListener(e ->
+            setMaxHistorySize((Integer) maxHistSpinner.getValue()));
+        maxHistRow.add(maxHistSpinner);
+        JLabel maxHistDesc = new JLabel("  (oldest entries are evicted when exceeded)");
+        maxHistDesc.setFont(maxHistDesc.getFont().deriveFont(11f));
+        maxHistDesc.setForeground(new Color(0xAA, 0xAA, 0xAA));
+        maxHistRow.add(maxHistDesc);
+        requestHandling.add(maxHistRow);
+
         // TLS pass through section
         requestHandling.add(Box.createVerticalStrut(16));
         JLabel tlsHeader = new JLabel("TLS pass through");
@@ -688,6 +713,18 @@ public final class ProxyPanel extends JPanel implements TrafficSink {
     public void completed(HttpRequest request, Optional<HttpResponse> response, MessageMetadata metadata) {
         HttpResponse resp = response.orElse(null);
         entries.add(new HistoryEntry(request, resp, metadata));
+        // Evict oldest entries when history exceeds the cap
+        int excess = entries.size() - maxHistorySize;
+        if (excess > 0) {
+            for (int i = 0; i < excess; i++) {
+                if (!entries.isEmpty()) entries.remove(0);
+            }
+            SwingUtilities.invokeLater(() -> {
+                while (historyModel.getRowCount() > maxHistorySize) {
+                    historyModel.removeRow(0);
+                }
+            });
+        }
         String url = request.target();
         if (!url.contains("://") && metadata.remoteAddress() != null) {
             String scheme = metadata.tls().isPresent() ? "https" : "http";
@@ -769,6 +806,14 @@ public final class ProxyPanel extends JPanel implements TrafficSink {
 
     public JTable historyTable() {
         return historyTable;
+    }
+
+    public void setMaxHistorySize(int max) {
+        this.maxHistorySize = Math.max(100, max);
+    }
+
+    public int maxHistorySize() {
+        return maxHistorySize;
     }
 
     // ==================== Helpers ====================
