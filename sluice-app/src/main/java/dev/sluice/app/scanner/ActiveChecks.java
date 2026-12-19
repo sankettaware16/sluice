@@ -373,6 +373,230 @@ public final class ActiveChecks {
         }
     }
 
+    /** CRLF / HTTP header injection. */
+    static final class CrlfInjection implements ActiveCheck {
+        private static final String[] PAYLOADS = {
+            "%0d%0aInjected-Header:%20true",
+            "\r\nInjected-Header: true",
+            "%0aInjected-Header:%20true",
+            "%0d%0aSet-Cookie:%20evil=1",
+        };
+
+        @Override
+        public List<ScanIssue> check(HttpRequest baseReq, HttpResponse baseResp, String url,
+                                      RequestInsertionPoint point, Scanner.RequestSender sender) {
+            for (String payload : PAYLOADS) {
+                HttpRequest attack = point.buildRequest(point.baseValue() + payload);
+                HttpResponse resp = sender.send(attack);
+                if (resp == null) continue;
+                if (resp.headers().first("Injected-Header").isPresent()
+                        || resp.headers().first("Set-Cookie").orElse("").contains("evil=1")) {
+                    return List.of(issue("CRLF injection / HTTP response splitting",
+                            "Parameter '" + point.name() + "' allows injection of HTTP headers via CRLF characters. "
+                            + "Payload: " + payload,
+                            Severity.MEDIUM, Confidence.CERTAIN, url,
+                            "Strip or reject CR and LF characters in user input before including it in HTTP headers.",
+                            "crlf-injection"));
+                }
+                String body = bodyStr(resp);
+                if (body.contains("Injected-Header: true") || body.contains("Set-Cookie: evil=1")) {
+                    return List.of(issue("CRLF injection / HTTP response splitting",
+                            "Parameter '" + point.name() + "' injects header-like content into the response body via CRLF. "
+                            + "Payload: " + payload,
+                            Severity.MEDIUM, Confidence.FIRM, url,
+                            "Strip or reject CR and LF characters in user input.",
+                            "crlf-injection"));
+                }
+            }
+            return List.of();
+        }
+    }
+
+    /** NoSQL injection (MongoDB-style). */
+    static final class NoSqlInjection implements ActiveCheck {
+        private static final String[] PAYLOADS = {
+            "{\"$gt\":\"\"}",
+            "[$ne]=1",
+            "true, $where: '1 == 1'",
+            "{\"$ne\":null}",
+            "{\"$regex\":\".*\"}",
+            "';return true;var a='",
+        };
+        private static final String[] NOSQL_ERRORS = {
+            "MongoError", "mongo", "BSON", "BSONObj", "mongod", "MongooseError",
+            "bson_type", "Cannot apply $", "unknown operator", "bad query",
+        };
+
+        @Override
+        public List<ScanIssue> check(HttpRequest baseReq, HttpResponse baseResp, String url,
+                                      RequestInsertionPoint point, Scanner.RequestSender sender) {
+            String baseBody = bodyStr(baseResp);
+            int baseLen = baseBody.length();
+            int baseStatus = baseResp.status();
+
+            for (String payload : PAYLOADS) {
+                HttpRequest attack = point.buildRequest(payload);
+                HttpResponse resp = sender.send(attack);
+                if (resp == null) continue;
+                String body = bodyStr(resp);
+
+                for (String err : NOSQL_ERRORS) {
+                    if (body.toLowerCase().contains(err.toLowerCase()) && !baseBody.toLowerCase().contains(err.toLowerCase())) {
+                        return List.of(issue("NoSQL injection (error-based)",
+                                "Parameter '" + point.name() + "' triggers a NoSQL/MongoDB error. "
+                                + "Payload: " + payload + ", Error indicator: " + err,
+                                Severity.HIGH, Confidence.FIRM, url,
+                                "Sanitize user input and use parameterized queries for NoSQL databases.",
+                                "nosql-injection"));
+                    }
+                }
+
+                if (resp.status() != baseStatus || Math.abs(body.length() - baseLen) > baseLen * 0.3) {
+                    if (payload.contains("$gt") || payload.contains("$ne") || payload.contains("$regex")) {
+                        return List.of(issue("NoSQL injection (behavioral)",
+                                "Parameter '" + point.name() + "' shows different behavior with NoSQL operator payload. "
+                                + "Payload: " + payload + ", Status: " + resp.status() + " (was " + baseStatus + "), "
+                                + "Length: " + body.length() + " (was " + baseLen + ")",
+                                Severity.HIGH, Confidence.TENTATIVE, url,
+                                "Sanitize user input and avoid passing raw input to NoSQL query operators.",
+                                "nosql-injection"));
+                    }
+                }
+            }
+            return List.of();
+        }
+    }
+
+    /** LDAP injection detection. */
+    static final class LdapInjection implements ActiveCheck {
+        private static final String[] PAYLOADS = {
+            "*)(objectClass=*",
+            ")(cn=*))(|(cn=*",
+            "*()|&'",
+            "*)(uid=*))(|(uid=*",
+            "admin)(&)",
+        };
+        private static final String[] LDAP_ERRORS = {
+            "LDAP", "ldap_", "LdapErr", "NamingException", "InvalidNameException",
+            "javax.naming", "Bad search filter", "Protocol error",
+            "Invalid DN", "search filter", "DSID-",
+        };
+
+        @Override
+        public List<ScanIssue> check(HttpRequest baseReq, HttpResponse baseResp, String url,
+                                      RequestInsertionPoint point, Scanner.RequestSender sender) {
+            String baseBody = bodyStr(baseResp);
+            for (String payload : PAYLOADS) {
+                HttpRequest attack = point.buildRequest(payload);
+                HttpResponse resp = sender.send(attack);
+                if (resp == null) continue;
+                String body = bodyStr(resp);
+                for (String err : LDAP_ERRORS) {
+                    if (body.contains(err) && !baseBody.contains(err)) {
+                        return List.of(issue("LDAP injection",
+                                "Parameter '" + point.name() + "' triggers an LDAP error. "
+                                + "Payload: " + payload + ", Error indicator: " + err,
+                                Severity.HIGH, Confidence.FIRM, url,
+                                "Escape LDAP special characters in user input. Use parameterized LDAP queries.",
+                                "ldap-injection"));
+                    }
+                }
+            }
+            return List.of();
+        }
+    }
+
+    /** Insecure deserialization marker detection. */
+    static final class InsecureDeserialization implements ActiveCheck {
+        private static final String[][] MARKERS = {
+            {"aced0005", "Java serialized object"},
+            {"rO0ABQ", "Java serialized object (Base64)"},
+            {"O:4:", "PHP serialized object"},
+            {"AAEAAAD", ".NET serialized object"},
+        };
+
+        @Override
+        public List<ScanIssue> check(HttpRequest baseReq, HttpResponse baseResp, String url,
+                                      RequestInsertionPoint point, Scanner.RequestSender sender) {
+            String body = bodyStr(baseResp);
+            List<ScanIssue> issues = new ArrayList<>();
+            for (String[] marker : MARKERS) {
+                if (body.contains(marker[0])) {
+                    issues.add(issue("Insecure deserialization marker detected",
+                            "The response contains a serialization marker (" + marker[1] + "): " + marker[0] + ". "
+                            + "If user-controlled data is deserialized, this may allow remote code execution.",
+                            Severity.HIGH, Confidence.TENTATIVE, url,
+                            "Avoid deserializing untrusted data. Use allowlists for deserialized classes.",
+                            "insecure-deserialization"));
+                }
+            }
+
+            String ct = baseResp.headers().first("Content-Type").orElse("");
+            if (ct.contains("java-serialized") || ct.contains("x-java-serialized")) {
+                issues.add(issue("Java serialization endpoint detected",
+                        "Content-Type indicates Java serialization: " + ct,
+                        Severity.MEDIUM, Confidence.CERTAIN, url,
+                        "Replace Java serialization with a safer format such as JSON.",
+                        "insecure-deserialization"));
+            }
+            return issues;
+        }
+    }
+
+    /** Host header injection / cache poisoning. */
+    static final class HeaderInjection implements ActiveCheck {
+        @Override
+        public List<ScanIssue> check(HttpRequest baseReq, HttpResponse baseResp, String url,
+                                      RequestInsertionPoint point, Scanner.RequestSender sender) {
+            if (point.type() != dev.sluice.api.scanner.InsertionPoint.Type.HEADER
+                    && point.type() != dev.sluice.api.scanner.InsertionPoint.Type.URL_PARAMETER) {
+                return List.of();
+            }
+
+            String canary = "injected-host-sluice.example.com";
+
+            HttpRequest hostAttack = baseReq.withHeaders(baseReq.headers().set("Host", canary));
+            HttpResponse hostResp = sender.send(hostAttack);
+            if (hostResp != null) {
+                String body = bodyStr(hostResp);
+                String baseBody = bodyStr(baseResp);
+                if (body.contains(canary) && !baseBody.contains(canary)) {
+                    return List.of(issue("Host header injection",
+                            "The application reflects the Host header in the response. "
+                            + "Injected host: " + canary + ". This may enable cache poisoning or password reset poisoning.",
+                            Severity.MEDIUM, Confidence.FIRM, url,
+                            "Validate the Host header against a whitelist of expected values.",
+                            "host-header-injection"));
+                }
+                String location = hostResp.headers().first("Location").orElse("");
+                if (location.contains(canary)) {
+                    return List.of(issue("Host header injection in redirect",
+                            "The application uses the Host header in redirect Location: " + location,
+                            Severity.MEDIUM, Confidence.CERTAIN, url,
+                            "Do not use the Host header to construct redirect URLs.",
+                            "host-header-injection"));
+                }
+            }
+
+            HttpRequest xfhAttack = baseReq.withHeaders(
+                    baseReq.headers().set("X-Forwarded-Host", canary));
+            HttpResponse xfhResp = sender.send(xfhAttack);
+            if (xfhResp != null) {
+                String body = bodyStr(xfhResp);
+                String baseBody = bodyStr(baseResp);
+                if (body.contains(canary) && !baseBody.contains(canary)) {
+                    return List.of(issue("X-Forwarded-Host header injection",
+                            "The application trusts the X-Forwarded-Host header and reflects it in the response.",
+                            Severity.MEDIUM, Confidence.FIRM, url,
+                            "Ignore X-Forwarded-Host unless behind a trusted reverse proxy.",
+                            "host-header-injection"));
+                }
+            }
+
+            return List.of();
+        }
+    }
+
     /** Server-side template injection detection. */
     static final class SstiDetection implements ActiveCheck {
         private static final String[][] PAYLOADS = {

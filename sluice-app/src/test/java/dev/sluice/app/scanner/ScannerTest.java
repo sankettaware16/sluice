@@ -215,6 +215,208 @@ class ScannerTest {
                 && p.name().equals("name")));
     }
 
+    // ===== New passive check tests =====
+
+    @Test void passiveScanDetectsCspUnsafeInline() {
+        Scanner scanner = new Scanner();
+        HttpRequest req = get("/", List.of(new HttpHeaders.Header("Host", "example.com")));
+        HttpResponse response = resp(200,
+                List.of(new HttpHeaders.Header("Content-Type", "text/html"),
+                        new HttpHeaders.Header("Content-Security-Policy", "script-src 'self' 'unsafe-inline'")),
+                "<html></html>");
+        List<ScanIssue> issues = scanner.passiveScan(req, response, "https://example.com/");
+        assertTrue(issues.stream().anyMatch(i -> i.name().contains("unsafe-inline")));
+    }
+
+    @Test void passiveScanDetectsCspUnsafeEval() {
+        Scanner scanner = new Scanner();
+        HttpRequest req = get("/", List.of(new HttpHeaders.Header("Host", "example.com")));
+        HttpResponse response = resp(200,
+                List.of(new HttpHeaders.Header("Content-Type", "text/html"),
+                        new HttpHeaders.Header("Content-Security-Policy", "script-src 'self' 'unsafe-eval'")),
+                "<html></html>");
+        List<ScanIssue> issues = scanner.passiveScan(req, response, "https://example.com/");
+        assertTrue(issues.stream().anyMatch(i -> i.name().contains("unsafe-eval")));
+    }
+
+    @Test void passiveScanDetectsMissingDefaultSrc() {
+        Scanner scanner = new Scanner();
+        HttpRequest req = get("/", List.of(new HttpHeaders.Header("Host", "example.com")));
+        HttpResponse response = resp(200,
+                List.of(new HttpHeaders.Header("Content-Type", "text/html"),
+                        new HttpHeaders.Header("Content-Security-Policy", "script-src 'self'")),
+                "<html></html>");
+        List<ScanIssue> issues = scanner.passiveScan(req, response, "https://example.com/");
+        assertTrue(issues.stream().anyMatch(i -> i.name().contains("default-src")));
+    }
+
+    @Test void passiveScanDetectsMissingReferrerPolicy() {
+        Scanner scanner = new Scanner();
+        HttpRequest req = get("/", List.of(new HttpHeaders.Header("Host", "example.com")));
+        HttpResponse response = resp(200,
+                List.of(new HttpHeaders.Header("Content-Type", "text/html")),
+                "<html></html>");
+        List<ScanIssue> issues = scanner.passiveScan(req, response, "https://example.com/");
+        assertTrue(issues.stream().anyMatch(i -> i.name().contains("Referrer-Policy")));
+    }
+
+    @Test void passiveScanDetectsWeakReferrerPolicy() {
+        Scanner scanner = new Scanner();
+        HttpRequest req = get("/", List.of(new HttpHeaders.Header("Host", "example.com")));
+        HttpResponse response = resp(200,
+                List.of(new HttpHeaders.Header("Content-Type", "text/html"),
+                        new HttpHeaders.Header("Referrer-Policy", "unsafe-url")),
+                "<html></html>");
+        List<ScanIssue> issues = scanner.passiveScan(req, response, "https://example.com/");
+        assertTrue(issues.stream().anyMatch(i -> i.name().contains("Weak Referrer-Policy")));
+    }
+
+    @Test void passiveScanDetectsCacheableSensitiveResponse() {
+        Scanner scanner = new Scanner();
+        HttpRequest req = get("/login", List.of(new HttpHeaders.Header("Host", "example.com")));
+        HttpResponse response = resp(200,
+                List.of(new HttpHeaders.Header("Content-Type", "text/html"),
+                        new HttpHeaders.Header("Cache-Control", "max-age=3600")),
+                "<html>login form</html>");
+        List<ScanIssue> issues = scanner.passiveScan(req, response, "https://example.com/login");
+        assertTrue(issues.stream().anyMatch(i -> i.name().contains("Cacheable sensitive")));
+    }
+
+    @Test void passiveScanIgnoresNoStoreSensitiveResponse() {
+        Scanner scanner = new Scanner();
+        HttpRequest req = get("/login", List.of(new HttpHeaders.Header("Host", "example.com")));
+        HttpResponse response = resp(200,
+                List.of(new HttpHeaders.Header("Content-Type", "text/html"),
+                        new HttpHeaders.Header("Cache-Control", "no-store")),
+                "<html>login form</html>");
+        List<ScanIssue> issues = scanner.passiveScan(req, response, "https://example.com/login");
+        assertFalse(issues.stream().anyMatch(i -> i.name().contains("Cacheable sensitive")));
+    }
+
+    @Test void passiveScanDetectsMissingSri() {
+        Scanner scanner = new Scanner();
+        HttpRequest req = get("/", List.of(new HttpHeaders.Header("Host", "example.com")));
+        HttpResponse response = resp(200,
+                List.of(new HttpHeaders.Header("Content-Type", "text/html")),
+                "<html><script src=\"https://cdn.example.com/lib.js\"></script></html>");
+        List<ScanIssue> issues = scanner.passiveScan(req, response, "https://example.com/");
+        assertTrue(issues.stream().anyMatch(i -> i.name().contains("Subresource Integrity")));
+    }
+
+    @Test void passiveScanIgnoresSriPresent() {
+        Scanner scanner = new Scanner();
+        HttpRequest req = get("/", List.of(new HttpHeaders.Header("Host", "example.com")));
+        HttpResponse response = resp(200,
+                List.of(new HttpHeaders.Header("Content-Type", "text/html")),
+                "<html><script src=\"https://cdn.example.com/lib.js\" integrity=\"sha384-abc\"></script></html>");
+        List<ScanIssue> issues = scanner.passiveScan(req, response, "https://example.com/");
+        assertFalse(issues.stream().anyMatch(i -> i.name().contains("Subresource Integrity")));
+    }
+
+    @Test void passiveScanDetectsJwtInBody() {
+        Scanner scanner = new Scanner();
+        HttpRequest req = get("/api/auth", List.of(new HttpHeaders.Header("Host", "example.com")));
+        HttpResponse response = resp(200,
+                List.of(new HttpHeaders.Header("Content-Type", "application/json")),
+                "{\"token\":\"eyJhbGciOiJIUzI1NiJ9.eyJ1c2VyIjoiYWRtaW4ifQ.dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk\"}");
+        List<ScanIssue> issues = scanner.passiveScan(req, response, "https://example.com/api/auth");
+        assertTrue(issues.stream().anyMatch(i -> i.name().contains("JWT")));
+    }
+
+    @Test void passiveScanDetectsVulnerableJquery() {
+        Scanner scanner = new Scanner();
+        HttpRequest req = get("/jquery.min.js", List.of(new HttpHeaders.Header("Host", "cdn.example.com")));
+        HttpResponse response = resp(200,
+                List.of(new HttpHeaders.Header("Content-Type", "application/javascript")),
+                "/*! jQuery v2.2.4 | jquery.org/license */");
+        List<ScanIssue> issues = scanner.passiveScan(req, response, "https://cdn.example.com/jquery.min.js");
+        assertTrue(issues.stream().anyMatch(i -> i.name().contains("jQuery") && i.name().contains("2.2.4")));
+    }
+
+    @Test void passiveScanIgnoresCurrentJquery() {
+        Scanner scanner = new Scanner();
+        HttpRequest req = get("/jquery.min.js", List.of(new HttpHeaders.Header("Host", "cdn.example.com")));
+        HttpResponse response = resp(200,
+                List.of(new HttpHeaders.Header("Content-Type", "application/javascript")),
+                "/*! jQuery v3.7.1 | jquery.org/license */");
+        List<ScanIssue> issues = scanner.passiveScan(req, response, "https://cdn.example.com/jquery.min.js");
+        assertFalse(issues.stream().anyMatch(i -> i.name().contains("Vulnerable JavaScript")));
+    }
+
+    // ===== New active check tests =====
+
+    @Test void activeScanDetectsNoSqlInjectionError() {
+        Scanner scanner = new Scanner();
+        HttpRequest req = get("/api/user?id=1",
+                List.of(new HttpHeaders.Header("Host", "example.com")));
+        HttpResponse baseResp = resp(200, List.of(new HttpHeaders.Header("Content-Type", "application/json")),
+                "{\"user\":\"john\"}");
+
+        Scanner.RequestSender sender = request -> {
+            String target = request.target();
+            if (target.contains("$gt") || target.contains("$ne") || target.contains("$regex")) {
+                return resp(500, List.of(new HttpHeaders.Header("Content-Type", "text/plain")),
+                        "MongoError: unknown operator: $gt");
+            }
+            return baseResp;
+        };
+
+        List<ScanIssue> issues = scanner.activeScan(req, baseResp, "https://example.com/api/user?id=1", sender);
+        assertTrue(issues.stream().anyMatch(i -> i.name().contains("NoSQL")));
+    }
+
+    @Test void activeScanDetectsLdapInjection() {
+        Scanner scanner = new Scanner();
+        HttpRequest req = get("/search?user=admin",
+                List.of(new HttpHeaders.Header("Host", "example.com")));
+        HttpResponse baseResp = resp(200, List.of(new HttpHeaders.Header("Content-Type", "text/html")),
+                "<html>admin</html>");
+
+        Scanner.RequestSender sender = request -> {
+            String target = request.target();
+            if (target.contains("objectClass") || target.contains(")(cn=")) {
+                return resp(500, List.of(new HttpHeaders.Header("Content-Type", "text/html")),
+                        "<html>javax.naming.NamingException: Bad search filter</html>");
+            }
+            return baseResp;
+        };
+
+        List<ScanIssue> issues = scanner.activeScan(req, baseResp, "https://example.com/search?user=admin", sender);
+        assertTrue(issues.stream().anyMatch(i -> i.name().contains("LDAP")));
+    }
+
+    @Test void activeScanDetectsInsecureDeserialization() {
+        Scanner scanner = new Scanner();
+        HttpRequest req = get("/api/data?id=1",
+                List.of(new HttpHeaders.Header("Host", "example.com")));
+        HttpResponse baseResp = resp(200,
+                List.of(new HttpHeaders.Header("Content-Type", "application/octet-stream")),
+                "aced0005sr0012SomeObject");
+
+        Scanner.RequestSender sender = request -> baseResp;
+
+        List<ScanIssue> issues = scanner.activeScan(req, baseResp, "https://example.com/api/data?id=1", sender);
+        assertTrue(issues.stream().anyMatch(i -> i.name().contains("deserialization")));
+    }
+
+    @Test void activeScanDetectsHostHeaderInjection() {
+        Scanner scanner = new Scanner();
+        HttpRequest req = get("/reset-password?token=abc",
+                List.of(new HttpHeaders.Header("Host", "example.com")));
+        HttpResponse baseResp = resp(200, List.of(new HttpHeaders.Header("Content-Type", "text/html")),
+                "<html>Reset link: https://example.com/reset?token=abc</html>");
+
+        Scanner.RequestSender sender = request -> {
+            String host = request.headers().first("Host").orElse("example.com");
+            return resp(200, List.of(new HttpHeaders.Header("Content-Type", "text/html")),
+                    "<html>Reset link: https://" + host + "/reset?token=abc</html>");
+        };
+
+        List<ScanIssue> issues = scanner.activeScan(req, baseResp,
+                "https://example.com/reset-password?token=abc", sender);
+        assertTrue(issues.stream().anyMatch(i -> i.name().toLowerCase().contains("host header")));
+    }
+
     @Test void scanIssueStorePersistence() throws Exception {
         java.nio.file.Path tmp = java.nio.file.Files.createTempFile("scan-persist", ".db");
         java.nio.file.Files.delete(tmp);
