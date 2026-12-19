@@ -1,0 +1,85 @@
+package dev.sluice.app.scanner;
+
+import dev.sluice.api.scanner.ScanIssue;
+import dev.sluice.core.msg.HttpRequest;
+import dev.sluice.core.msg.HttpResponse;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/** Orchestrates passive and active scanning against traffic or targets. */
+public final class Scanner {
+    private final List<PassiveCheck> passiveChecks = new CopyOnWriteArrayList<>();
+    private final List<ActiveCheck> activeChecks = new CopyOnWriteArrayList<>();
+    private final List<ScanIssue> issues = new CopyOnWriteArrayList<>();
+    private final ExecutorService pool = Executors.newFixedThreadPool(4);
+    private volatile boolean running;
+
+    public Scanner() {
+        registerBuiltinChecks();
+    }
+
+    private void registerBuiltinChecks() {
+        // Passive checks
+        passiveChecks.add(new PassiveChecks.MissingSecurityHeaders());
+        passiveChecks.add(new PassiveChecks.InformationDisclosure());
+        passiveChecks.add(new PassiveChecks.InsecureCookies());
+        passiveChecks.add(new PassiveChecks.MixedContent());
+        passiveChecks.add(new PassiveChecks.SensitiveDataExposure());
+        passiveChecks.add(new PassiveChecks.ContentTypeSniffing());
+        passiveChecks.add(new PassiveChecks.ClickjackingProtection());
+        passiveChecks.add(new PassiveChecks.CorsPolicy());
+
+        // Active checks
+        activeChecks.add(new ActiveChecks.ReflectedXss());
+        activeChecks.add(new ActiveChecks.SqlInjection());
+        activeChecks.add(new ActiveChecks.CommandInjection());
+        activeChecks.add(new ActiveChecks.PathTraversal());
+        activeChecks.add(new ActiveChecks.OpenRedirect());
+        activeChecks.add(new ActiveChecks.ServerSideRequestForgery());
+        activeChecks.add(new ActiveChecks.XxeInjection());
+        activeChecks.add(new ActiveChecks.SstiDetection());
+    }
+
+    /** Run passive checks on a completed exchange. */
+    public List<ScanIssue> passiveScan(HttpRequest req, HttpResponse resp, String url) {
+        List<ScanIssue> found = new ArrayList<>();
+        for (PassiveCheck check : passiveChecks) {
+            try {
+                found.addAll(check.check(req, resp, url));
+            } catch (Exception ignored) { }
+        }
+        issues.addAll(found);
+        return found;
+    }
+
+    /** Run active checks against a target using insertion points. */
+    public List<ScanIssue> activeScan(HttpRequest baseReq, HttpResponse baseResp, String url,
+                                       RequestSender sender) {
+        List<ScanIssue> found = new ArrayList<>();
+        List<RequestInsertionPoint> points = RequestInsertionPoint.extract(baseReq);
+        for (ActiveCheck check : activeChecks) {
+            for (RequestInsertionPoint point : points) {
+                try {
+                    found.addAll(check.check(baseReq, baseResp, url, point, sender));
+                } catch (Exception ignored) { }
+            }
+        }
+        issues.addAll(found);
+        return found;
+    }
+
+    public List<ScanIssue> issues() { return List.copyOf(issues); }
+
+    public void addPassiveCheck(PassiveCheck check) { passiveChecks.add(check); }
+    public void addActiveCheck(ActiveCheck check) { activeChecks.add(check); }
+
+    public void shutdown() { pool.shutdownNow(); }
+
+    @FunctionalInterface
+    public interface RequestSender {
+        HttpResponse send(HttpRequest request);
+    }
+}

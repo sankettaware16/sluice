@@ -1,5 +1,6 @@
 package dev.sluice.app;
 
+import dev.sluice.app.scanner.Scanner;
 import dev.sluice.app.tools.*;
 import dev.sluice.core.proxy.InterceptGate;
 import dev.sluice.core.proxy.InterceptQueue;
@@ -35,6 +36,8 @@ public final class MainWindow extends JFrame {
     private ProxyPanel proxyPanel;
     private RepeaterPanel repeater;
     private IntruderPanel intruder;
+    private Scanner scanner;
+    private ScannerPanel scannerPanel;
     private DecoderPanel decoder;
     private ComparerPanel comparer;
     private SequencerPanel sequencer;
@@ -116,6 +119,8 @@ public final class MainWindow extends JFrame {
         proxyPanel = new ProxyPanel(this);
         repeater = new RepeaterPanel(this);
         intruder = new IntruderPanel(this);
+        scanner = new Scanner();
+        scannerPanel = new ScannerPanel(this, scanner);
         decoder = new DecoderPanel();
         comparer = new ComparerPanel();
         sequencer = new SequencerPanel(this);
@@ -124,6 +129,7 @@ public final class MainWindow extends JFrame {
 
         tabs.addTab("Dashboard", dashboard);
         tabs.addTab("Proxy", proxyPanel);
+        tabs.addTab("Scanner", scannerPanel);
         tabs.addTab("Repeater", repeater);
         tabs.addTab("Intruder", intruder);
         tabs.addTab("Decoder", decoder);
@@ -151,6 +157,8 @@ public final class MainWindow extends JFrame {
     public InterceptQueue interceptQueue() { return interceptQueue; }
     public ProxyServer proxy() { return proxy; }
     public CertificateAuthority ca() { return ca; }
+    public Scanner scanner() { return scanner; }
+    public ScannerPanel scannerPanel() { return scannerPanel; }
 
     void sendToRepeater(dev.sluice.core.msg.HttpRequest req) {
         repeater.addRequest(req);

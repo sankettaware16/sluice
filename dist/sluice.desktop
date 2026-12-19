@@ -1,0 +1,12 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Sluice
+GenericName=Web Security Testing Suite
+Comment=Intercepting proxy and security testing tools
+Exec=sluice
+Icon=sluice
+Categories=Development;Security;Network;
+Terminal=false
+StartupNotify=true
+StartupWMClass=sluice

@@ -86,20 +86,27 @@ public final class ProxyPanel extends JPanel implements TrafficSink {
     public void completed(HttpRequest request, Optional<HttpResponse> response, MessageMetadata metadata) {
         HttpResponse resp = response.orElse(null);
         entries.add(new HistoryEntry(request, resp, metadata));
+        String url = request.target();
+        if (!url.contains("://") && metadata.remoteAddress() != null) {
+            String scheme = metadata.tls().isPresent() ? "https" : "http";
+            url = scheme + "://" + metadata.remoteAddress() + url;
+        }
+        String finalUrl = url;
         SwingUtilities.invokeLater(() -> {
             int n = entries.size();
-            String url = request.target();
-            if (!url.contains("://") && metadata.remoteAddress() != null) {
-                String scheme = metadata.tls().isPresent() ? "https" : "http";
-                url = scheme + "://" + metadata.remoteAddress() + url;
-            }
             historyModel.addRow(new Object[]{
-                n, request.method(), url,
+                n, request.method(), finalUrl,
                 resp != null ? resp.status() : "-",
                 resp != null ? resp.bodyUnsafe().length : 0,
                 metadata.timestamp().toString().substring(11, 19)
             });
         });
+        if (resp != null && main.scanner() != null) {
+            var issues = main.scanner().passiveScan(request, resp, finalUrl);
+            if (!issues.isEmpty() && main.scannerPanel() != null) {
+                main.scannerPanel().notifyPassiveResult(issues);
+            }
+        }
     }
 
     @Override

@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Sluice launcher — web security testing suite
+# Apache-2.0
+
+set -euo pipefail
+
+SLUICE_HOME="${SLUICE_HOME:-/opt/sluice}"
+JAVA_OPTS="${SLUICE_JAVA_OPTS:--Xmx2g -Xms256m}"
+
+# Locate Java 21+
+if [ -n "${JAVA_HOME:-}" ] && [ -x "$JAVA_HOME/bin/java" ]; then
+    JAVA="$JAVA_HOME/bin/java"
+elif command -v java &>/dev/null; then
+    JAVA="$(command -v java)"
+else
+    echo "Error: Java 21+ is required. Set JAVA_HOME or install Java." >&2
+    exit 1
+fi
+
+# Verify Java version
+JAVA_VER=$("$JAVA" -version 2>&1 | head -1 | sed 's/.*"\([0-9]*\).*/\1/')
+if [ "$JAVA_VER" -lt 21 ] 2>/dev/null; then
+    echo "Error: Java 21+ is required. Found version $JAVA_VER." >&2
+    exit 1
+fi
+
+# Build classpath from all jars in lib/
+CP=""
+for jar in "$SLUICE_HOME"/lib/*.jar; do
+    [ -f "$jar" ] || continue
+    CP="${CP:+$CP:}$jar"
+done
+
+if [ -z "$CP" ]; then
+    echo "Error: No jars found in $SLUICE_HOME/lib/. Is Sluice installed?" >&2
+    exit 1
+fi
+
+exec "$JAVA" $JAVA_OPTS \
+    -cp "$CP" \
+    -Dsluice.home="$SLUICE_HOME" \
+    dev.sluice.app.Sluice "$@"
