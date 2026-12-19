@@ -1,10 +1,11 @@
 package dev.sluice.app.tools;
 
 import dev.sluice.app.MainWindow;
+import dev.sluice.core.msg.HttpRequest;
+import dev.sluice.core.msg.HttpResponse;
+import dev.sluice.core.msg.Target;
 import java.awt.BorderLayout;
 import java.awt.Color;
-import java.awt.Component;
-import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.GridBagConstraints;
@@ -12,15 +13,14 @@ import java.awt.GridBagLayout;
 import java.awt.Insets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
-import javax.swing.DefaultListModel;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JDialog;
 import javax.swing.JLabel;
-import javax.swing.JList;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
@@ -29,7 +29,6 @@ import javax.swing.JTabbedPane;
 import javax.swing.JTable;
 import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
-import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
 
 public final class SessionHandlingPanel extends JPanel {
@@ -37,6 +36,13 @@ public final class SessionHandlingPanel extends JPanel {
     private final MainWindow main;
     private DefaultTableModel rModel;
     private DefaultTableModel mModel;
+    private final List<HttpRequest> macroRequests = new ArrayList<>();
+    private final AtomicBoolean recording = new AtomicBoolean();
+    private int recordingSnapshotSize;
+    private JButton recordBtn;
+    private JButton stopBtn;
+    private JButton testBtn;
+    private JLabel macroStatusLabel;
 
     public SessionHandlingPanel(MainWindow main) {
         this.main = main;
@@ -47,6 +53,90 @@ public final class SessionHandlingPanel extends JPanel {
         tabs.addTab("Macros", buildMacrosTab());
         tabs.addTab("Cookie Jar", buildCookieJarTab());
         add(tabs, BorderLayout.CENTER);
+    }
+
+    /** Apply session handling rules to an outgoing request. */
+    public HttpRequest applySessionRules(HttpRequest req) {
+        if (main == null || rModel == null) return req;
+        HttpRequest result = req;
+        for (int i = 0; i < rModel.getRowCount(); i++) {
+            Boolean enabled = (Boolean) rModel.getValueAt(i, 0);
+            if (!Boolean.TRUE.equals(enabled)) continue;
+            String actions = (String) rModel.getValueAt(i, 3);
+            if (actions.contains("Cookie jar")) {
+                result = injectCookies(result);
+            }
+        }
+        return result;
+    }
+
+    /** After receiving a response, update session state. */
+    public void processResponse(HttpRequest req, HttpResponse resp) {
+        if (main == null || rModel == null || resp == null) return;
+        for (int i = 0; i < rModel.getRowCount(); i++) {
+            Boolean enabled = (Boolean) rModel.getValueAt(i, 0);
+            if (!Boolean.TRUE.equals(enabled)) continue;
+            String actions = (String) rModel.getValueAt(i, 3);
+            if (actions.contains("Update cookies")) {
+                String host = req.headers().first("Host").orElse("");
+                for (String sc : resp.headers().all("Set-Cookie")) {
+                    main.cookieJar().store(host, sc);
+                }
+            }
+        }
+    }
+
+    /** Replay the recorded macro, chaining cookies between steps. Returns the final response or null. */
+    public HttpResponse replayMacro() {
+        if (macroRequests.isEmpty() || main == null || main.proxy() == null) return null;
+        var loop = new io.netty.channel.nio.NioEventLoopGroup(1);
+        HttpResponse lastResp = null;
+        String carriedCookies = "";
+        try {
+            for (HttpRequest req : macroRequests) {
+                if (!carriedCookies.isEmpty()) {
+                    req = req.withHeaders(req.headers().set("Cookie", carriedCookies));
+                }
+                req = applySessionRules(req);
+                Target t = Target.parse(req.target(), req.headers().first("Host").orElse("localhost"), false);
+                try {
+                    var result = main.proxy().sendDirect(loop.next(), t.host(), t.port(),
+                            t.scheme().equals("https"), req).get(15, java.util.concurrent.TimeUnit.SECONDS);
+                    lastResp = result.response();
+                    for (String sc : lastResp.headers().all("Set-Cookie")) {
+                        String host = req.headers().first("Host").orElse("");
+                        main.cookieJar().store(host, sc);
+                        int eq = sc.indexOf('=');
+                        int semi = sc.indexOf(';');
+                        if (eq > 0) {
+                            String pair = semi > 0 ? sc.substring(0, semi) : sc;
+                            carriedCookies = carriedCookies.isEmpty() ? pair : carriedCookies + "; " + pair;
+                        }
+                    }
+                } catch (Exception e) {
+                    break;
+                }
+            }
+        } finally {
+            loop.shutdownGracefully();
+        }
+        return lastResp;
+    }
+
+    public List<HttpRequest> macroRequests() { return List.copyOf(macroRequests); }
+
+    private HttpRequest injectCookies(HttpRequest req) {
+        if (main.cookieJar() == null) return req;
+        String host = req.headers().first("Host").orElse("");
+        String path = req.target().split("\\?")[0];
+        boolean secure = false;
+        String cookieHeader = main.cookieJar().cookieHeader(host, path, secure);
+        if (cookieHeader != null && !cookieHeader.isEmpty()) {
+            String existing = req.headers().first("Cookie").orElse("");
+            String merged = existing.isEmpty() ? cookieHeader : existing + "; " + cookieHeader;
+            return req.withHeaders(req.headers().set("Cookie", merged));
+        }
+        return req;
     }
 
     private JPanel buildRulesTab() {
@@ -76,9 +166,9 @@ public final class SessionHandlingPanel extends JPanel {
             @Override public Class<?> getColumnClass(int col) { return col == 0 ? Boolean.class : String.class; }
         };
 
-        // Default rules
         rModel.addRow(new Object[]{true, "Use cookies from cookie jar", "All URLs", "Cookie jar"});
-        rModel.addRow(new Object[]{true, "Check session validity", "Suite scope", "Validate session, run macro"});
+        rModel.addRow(new Object[]{true, "Update cookies from responses", "All URLs", "Update cookies"});
+        rModel.addRow(new Object[]{false, "Run login macro before scanning", "Suite scope", "Run macro, Cookie jar"});
 
         JTable rulesTable = new JTable(rModel);
         rulesTable.getColumnModel().getColumn(0).setMaxWidth(60);
@@ -114,7 +204,6 @@ public final class SessionHandlingPanel extends JPanel {
         buttonBar.add(upRule);
         buttonBar.add(downRule);
 
-        // Rule detail panel
         JPanel detailPanel = new JPanel(new BorderLayout());
         detailPanel.setBorder(BorderFactory.createTitledBorder("Rule Detail"));
         JLabel detailLabel = new JLabel("Select a rule to view details");
@@ -152,7 +241,7 @@ public final class SessionHandlingPanel extends JPanel {
         header.setBorder(BorderFactory.createEmptyBorder(12, 12, 8, 12));
         JLabel title = new JLabel("Macros");
         title.setFont(title.getFont().deriveFont(Font.BOLD, 14f));
-        JLabel desc = new JLabel("<html>Macros are predefined sequences of HTTP requests. Use them to log in, navigate multi-step workflows, or set up session state before scanning.</html>");
+        JLabel desc = new JLabel("<html>Macros are predefined sequences of HTTP requests. Record a login flow from live proxy traffic, then replay it to maintain session state during scanning.</html>");
         desc.setFont(desc.getFont().deriveFont(12f));
         desc.setForeground(new Color(0xAA, 0xAA, 0xAA));
         desc.setBorder(BorderFactory.createEmptyBorder(4, 0, 0, 0));
@@ -180,55 +269,217 @@ public final class SessionHandlingPanel extends JPanel {
         macroTable.setRowHeight(24);
 
         JPanel buttonBar = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 4));
-        JButton record = new JButton("Record Macro");
-        record.setBackground(ACCENT);
-        record.setForeground(Color.WHITE);
-        record.addActionListener(e -> {
-            JOptionPane.showMessageDialog(this,
-                    "Macro recording will capture your browser requests.\n"
-                    + "Browse through the login/setup flow, then click Stop.",
-                    "Record Macro", JOptionPane.INFORMATION_MESSAGE);
-            mModel.addRow(new Object[]{mModel.getRowCount() + 1, "GET", "https://example.com/login", 200, 4523});
-            mModel.addRow(new Object[]{mModel.getRowCount() + 1, "POST", "https://example.com/login", 302, 0});
-            mModel.addRow(new Object[]{mModel.getRowCount() + 1, "GET", "https://example.com/dashboard", 200, 12480});
-        });
-        JButton addStep = new JButton("Add Step");
-        addStep.addActionListener(e -> {
-            String url = JOptionPane.showInputDialog(this, "Enter URL for macro step:");
-            if (url != null && !url.isEmpty()) {
-                mModel.addRow(new Object[]{mModel.getRowCount() + 1, "GET", url, "—", "—"});
-            }
-        });
+        recordBtn = new JButton("Record Macro");
+        recordBtn.setBackground(ACCENT);
+        recordBtn.setForeground(Color.WHITE);
+        recordBtn.addActionListener(e -> startRecording());
+
+        stopBtn = new JButton("Stop Recording");
+        stopBtn.setBackground(new Color(0xCC, 0x33, 0x33));
+        stopBtn.setForeground(Color.WHITE);
+        stopBtn.setVisible(false);
+        stopBtn.addActionListener(e -> stopRecording());
+
+        JButton addStep = new JButton("Add from History");
+        addStep.addActionListener(e -> addStepFromHistory());
         JButton removeStep = new JButton("Remove");
         removeStep.addActionListener(e -> {
             int row = macroTable.getSelectedRow();
-            if (row >= 0) mModel.removeRow(row);
+            if (row >= 0) {
+                mModel.removeRow(row);
+                if (row < macroRequests.size()) macroRequests.remove(row);
+                renumberMacroTable();
+            }
         });
         JButton upStep = new JButton("Up");
-        upStep.addActionListener(e -> moveRow(macroTable, mModel, -1));
-        JButton downStep = new JButton("Down");
-        downStep.addActionListener(e -> moveRow(macroTable, mModel, 1));
-        JButton testMacro = new JButton("Test Macro");
-        testMacro.addActionListener(e -> {
-            if (mModel.getRowCount() == 0) {
-                JOptionPane.showMessageDialog(this, "No macro steps defined.");
-                return;
+        upStep.addActionListener(e -> {
+            int row = macroTable.getSelectedRow();
+            if (row > 0) {
+                moveRow(macroTable, mModel, -1);
+                var req = macroRequests.remove(row);
+                macroRequests.add(row - 1, req);
+                renumberMacroTable();
             }
-            JOptionPane.showMessageDialog(this,
-                    "Macro executed: " + mModel.getRowCount() + " steps completed.",
-                    "Macro Test", JOptionPane.INFORMATION_MESSAGE);
+        });
+        JButton downStep = new JButton("Down");
+        downStep.addActionListener(e -> {
+            int row = macroTable.getSelectedRow();
+            if (row >= 0 && row < mModel.getRowCount() - 1) {
+                moveRow(macroTable, mModel, 1);
+                var req = macroRequests.remove(row);
+                macroRequests.add(row + 1, req);
+                renumberMacroTable();
+            }
+        });
+        JButton clearBtn = new JButton("Clear");
+        clearBtn.addActionListener(e -> {
+            mModel.setRowCount(0);
+            macroRequests.clear();
+            macroStatusLabel.setText("No macro defined");
         });
 
-        buttonBar.add(record);
+        testBtn = new JButton("Test Macro");
+        testBtn.addActionListener(e -> testMacro());
+
+        macroStatusLabel = new JLabel("No macro defined");
+        macroStatusLabel.setFont(macroStatusLabel.getFont().deriveFont(Font.ITALIC, 11f));
+        macroStatusLabel.setForeground(new Color(0xAA, 0xAA, 0xAA));
+
+        buttonBar.add(recordBtn);
+        buttonBar.add(stopBtn);
         buttonBar.add(addStep);
         buttonBar.add(removeStep);
         buttonBar.add(upStep);
         buttonBar.add(downStep);
-        buttonBar.add(testMacro);
+        buttonBar.add(clearBtn);
+        buttonBar.add(testBtn);
+        buttonBar.add(Box.createHorizontalStrut(12));
+        buttonBar.add(macroStatusLabel);
 
         panel.add(new JScrollPane(macroTable), BorderLayout.CENTER);
         panel.add(buttonBar, BorderLayout.SOUTH);
         return panel;
+    }
+
+    private void startRecording() {
+        if (main == null || main.proxyPanel() == null) return;
+        recordingSnapshotSize = main.proxyPanel().entries().size();
+        recording.set(true);
+        mModel.setRowCount(0);
+        macroRequests.clear();
+        recordBtn.setVisible(false);
+        stopBtn.setVisible(true);
+        testBtn.setEnabled(false);
+        macroStatusLabel.setText("Recording... Browse the target, then click Stop.");
+        macroStatusLabel.setForeground(new Color(0xCC, 0x33, 0x33));
+    }
+
+    private void stopRecording() {
+        recording.set(false);
+        recordBtn.setVisible(true);
+        stopBtn.setVisible(false);
+        testBtn.setEnabled(true);
+
+        var allEntries = main.proxyPanel().entries();
+        int newEntries = 0;
+        for (int i = recordingSnapshotSize; i < allEntries.size(); i++) {
+            var entry = allEntries.get(i);
+            macroRequests.add(entry.req());
+            int status = entry.resp() != null ? entry.resp().status() : 0;
+            int length = entry.resp() != null ? entry.resp().bodyUnsafe().length : 0;
+            mModel.addRow(new Object[]{mModel.getRowCount() + 1, entry.req().method(),
+                    entry.req().target(), status > 0 ? status : "—", length > 0 ? length : "—"});
+            newEntries++;
+        }
+        macroStatusLabel.setText("Recorded " + newEntries + " steps");
+        macroStatusLabel.setForeground(new Color(0x66, 0xBB, 0x6A));
+    }
+
+    private void addStepFromHistory() {
+        if (main == null || main.proxyPanel() == null) return;
+        var entries = main.proxyPanel().entries();
+        if (entries.isEmpty()) {
+            JOptionPane.showMessageDialog(this, "No proxy history entries available.");
+            return;
+        }
+        String[] options = new String[Math.min(entries.size(), 20)];
+        for (int i = 0; i < options.length; i++) {
+            var e = entries.get(entries.size() - 1 - i);
+            options[i] = (entries.size() - i) + ": " + e.req().method() + " " + e.req().target();
+        }
+        String selected = (String) JOptionPane.showInputDialog(this,
+                "Select a request to add:", "Add Macro Step",
+                JOptionPane.PLAIN_MESSAGE, null, options, options[0]);
+        if (selected != null) {
+            int idx = Integer.parseInt(selected.split(":")[0].trim()) - 1;
+            var entry = entries.get(idx);
+            macroRequests.add(entry.req());
+            int status = entry.resp() != null ? entry.resp().status() : 0;
+            int length = entry.resp() != null ? entry.resp().bodyUnsafe().length : 0;
+            mModel.addRow(new Object[]{mModel.getRowCount() + 1, entry.req().method(),
+                    entry.req().target(), status > 0 ? status : "—", length > 0 ? length : "—"});
+            macroStatusLabel.setText(macroRequests.size() + " steps defined");
+            macroStatusLabel.setForeground(new Color(0xAA, 0xAA, 0xAA));
+        }
+    }
+
+    private void testMacro() {
+        if (macroRequests.isEmpty()) {
+            JOptionPane.showMessageDialog(this, "No macro steps defined.\nRecord or add steps from proxy history first.");
+            return;
+        }
+        if (main == null || main.proxy() == null) {
+            JOptionPane.showMessageDialog(this, "Proxy not running.");
+            return;
+        }
+        testBtn.setEnabled(false);
+        macroStatusLabel.setText("Executing macro...");
+        macroStatusLabel.setForeground(ACCENT);
+
+        new Thread(() -> {
+            var loop = new io.netty.channel.nio.NioEventLoopGroup(1);
+            String carriedCookies = "";
+            int step = 0;
+            try {
+                for (int i = 0; i < macroRequests.size(); i++) {
+                    HttpRequest req = macroRequests.get(i);
+                    if (!carriedCookies.isEmpty()) {
+                        req = req.withHeaders(req.headers().set("Cookie", carriedCookies));
+                    }
+                    req = applySessionRules(req);
+                    Target t = Target.parse(req.target(), req.headers().first("Host").orElse("localhost"), false);
+                    step = i;
+                    int fStep = i;
+                    SwingUtilities.invokeLater(() ->
+                            macroStatusLabel.setText("Step " + (fStep + 1) + "/" + macroRequests.size() + "..."));
+                    try {
+                        var result = main.proxy().sendDirect(loop.next(), t.host(), t.port(),
+                                t.scheme().equals("https"), req).get(15, java.util.concurrent.TimeUnit.SECONDS);
+                        int status = result.response().status();
+                        int length = result.response().bodyUnsafe().length;
+                        int row = i;
+                        SwingUtilities.invokeLater(() -> {
+                            if (row < mModel.getRowCount()) {
+                                mModel.setValueAt(status, row, 3);
+                                mModel.setValueAt(length, row, 4);
+                            }
+                        });
+                        for (String sc : result.response().headers().all("Set-Cookie")) {
+                            String host = req.headers().first("Host").orElse("");
+                            main.cookieJar().store(host, sc);
+                            int eq = sc.indexOf('=');
+                            int semi = sc.indexOf(';');
+                            if (eq > 0) {
+                                String pair = semi > 0 ? sc.substring(0, semi) : sc;
+                                carriedCookies = carriedCookies.isEmpty() ? pair : carriedCookies + "; " + pair;
+                            }
+                        }
+                    } catch (Exception e) {
+                        int row = i;
+                        SwingUtilities.invokeLater(() -> {
+                            if (row < mModel.getRowCount()) {
+                                mModel.setValueAt("ERR", row, 3);
+                                mModel.setValueAt(0, row, 4);
+                            }
+                        });
+                    }
+                }
+            } finally {
+                loop.shutdownGracefully();
+                int fTotal = macroRequests.size();
+                SwingUtilities.invokeLater(() -> {
+                    testBtn.setEnabled(true);
+                    macroStatusLabel.setText("Macro complete: " + fTotal + " steps executed");
+                    macroStatusLabel.setForeground(new Color(0x66, 0xBB, 0x6A));
+                });
+            }
+        }).start();
+    }
+
+    private void renumberMacroTable() {
+        for (int i = 0; i < mModel.getRowCount(); i++) {
+            mModel.setValueAt(i + 1, i, 0);
+        }
     }
 
     private JPanel buildCookieJarTab() {
@@ -257,7 +508,6 @@ public final class SessionHandlingPanel extends JPanel {
             @Override public boolean isCellEditable(int r, int c) { return false; }
         };
 
-        // Populate from the actual cookie jar
         if (main.cookieJar() != null) {
             for (var cookie : main.cookieJar().allCookies()) {
                 cookieModel.addRow(new Object[]{
@@ -299,8 +549,15 @@ public final class SessionHandlingPanel extends JPanel {
             cookieModel.setRowCount(0);
             if (main.cookieJar() != null) main.cookieJar().clear();
         });
+        JLabel cookieCount = new JLabel("");
+        cookieCount.setFont(cookieCount.getFont().deriveFont(11f));
+        cookieCount.setForeground(new Color(0xAA, 0xAA, 0xAA));
+        refresh.addActionListener(e2 -> cookieCount.setText(cookieModel.getRowCount() + " cookies"));
+
         buttonBar.add(refresh);
         buttonBar.add(clearCookies);
+        buttonBar.add(Box.createHorizontalStrut(12));
+        buttonBar.add(cookieCount);
 
         panel.add(new JScrollPane(cookieTable), BorderLayout.CENTER);
         panel.add(buttonBar, BorderLayout.SOUTH);
@@ -338,6 +595,11 @@ public final class SessionHandlingPanel extends JPanel {
         if (editRow >= 0) {
             nameField.setText((String) rModel.getValueAt(editRow, 1));
             scopeField.setText((String) rModel.getValueAt(editRow, 2));
+            String existing = (String) rModel.getValueAt(editRow, 3);
+            useCookies.setSelected(existing.contains("Cookie jar"));
+            runMacro.setSelected(existing.contains("Run macro"));
+            checkSession.setSelected(existing.contains("Validate session"));
+            updateCookies.setSelected(existing.contains("Update cookies"));
         }
 
         gbc.gridx = 0; gbc.gridy = 0;
